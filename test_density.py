@@ -1,0 +1,110 @@
+"""Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
+from density import Parcel, Policy, compute, counted_area, garden_residential, storage_limit
+
+
+def test_full_lot_table17():
+    r = compute(Parcel("R131", 400, 12))
+    assert (r.far_pct, r.floors, r.coverage_pct) == (260, 5, 55)
+    assert r.far_area == 1040 and r.coverage_area == 220
+    assert r.max_height == 21.60
+
+
+def test_small_lot_table18():
+    r = compute(Parcel("R132", 200, 16))          # 180 <= S < 250
+    assert (r.far_pct, r.floors, r.coverage_pct) == (150, 3, 50)
+
+
+def test_narrow_street_drops_row():
+    r = compute(Parcel("R122", 320, 8))           # area allows 240% but needs 10 m
+    assert (r.far_pct, r.floors) == (180, 3)
+
+
+def test_r111_tiny_lot_out_of_table():
+    assert compute(Parcel("R111", 60, 6)).status == "not_covered"
+
+
+def test_street_below_6m():
+    assert compute(Parcel("R121", 300, 5)).status == "not_covered"
+
+
+def test_widening_under_10pct():
+    r = compute(Parcel("R121", 300, 8, widening_area=20))
+    assert r.area_coverage_base == 300 and r.far_area == 540
+
+
+def test_widening_over_10pct():
+    r = compute(Parcel("R131", 300, 10, widening_area=40))
+    assert r.area_density_base == 300 and r.area_coverage_base == 260
+    assert r.far_area == 660                      # 220% of deed
+    assert r.coverage_area == 143                 # 55% of remainder
+    assert r.floors == 4                          # +1 blocked by TBL-16 (P3 default)
+    assert r.far_area_realizable == 572
+    r2 = compute(Parcel("R131", 300, 10, widening_area=40), Policy(widening_floor_overrides_t16=True))
+    assert r2.floors == 5 and r2.far_area_realizable == 660
+
+
+def test_incentive_one_class():
+    r = compute(Parcel("R121", 900, 10))          # 3x min subdivision 300
+    assert r.applied_rule.endswith("R122") and r.far_pct == 240
+
+
+def test_incentive_limited_by_street():
+    r = compute(Parcel("R121", 1500, 10))         # 5x, but R131 needs 12 m
+    assert r.applied_rule.endswith("R122")
+
+
+def test_incentive_top_class_extra_floor():
+    r = compute(Parcel("R132", 1500, 20))         # 3x of 500, width 20 -> T16 opens
+    assert r.floors == 7 and r.far_pct == 330
+
+
+def test_garden_protection_blocks_incentive():
+    r = compute(Parcel("R121", 900, 10, in_garden_protection=True))
+    assert r.far_pct == 180
+
+
+def test_over_one_hectare():
+    assert compute(Parcel("R122", 12000, 40)).status == "special_plan"
+
+
+def test_status_quo():
+    assert compute(Parcel("R211", 300, 8)).status == "status_quo"
+
+
+def test_worn_fabric_bonus():
+    r = compute(Parcel("R121", 260, 8, in_worn_fabric=True, merged_parcels=4))
+    assert r.far_pct == 200                       # 180 + 2×10
+
+
+def test_units_by_open_space():
+    r = compute(Parcel("R131", 400, 12))          # open = 400-220 = 180 / 20 = 9 units
+    assert r.max_units == 9
+
+
+def test_no_basement_height():
+    assert compute(Parcel("R131", 400, 12, has_basement=False)).max_height == 20.10
+
+
+def test_garden_residential():
+    assert garden_residential(3500).far_pct == 30
+    assert garden_residential(1200).status == "not_covered"
+
+
+def test_counted_area():
+    spaces = [{"kind": "residential", "area": 100}, {"kind": "balcony_1side_closed", "area": 10},
+              {"kind": "patio", "area": 30}, {"kind": "light_well", "area": 8}]
+    total, _ = counted_area(spaces, 300, 165)
+    assert total == 113
+    assert storage_limit(150) == 12
+
+
+if __name__ == "__main__":
+    import sys
+    fails = 0
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            try:
+                fn(); print("ok  ", name)
+            except AssertionError as e:
+                fails += 1; print("FAIL", name, e)
+    sys.exit(fails)

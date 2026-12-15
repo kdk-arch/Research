@@ -1,0 +1,578 @@
+"""
+موتور محاسبه تراکم مسکونی — طرح تفصیلی شیراز (کمیسیون ماده پنج، چاپ 14-9-94)
+Reference implementation of ALGORITHM.md.
+
+Every number below comes from density_residential.md (doc file, printed reading
+of slash-decimals applied: doc "20/14" -> 14.20). Every decision the text leaves
+open is a field of `Policy`, so the team can change it without touching the logic.
+
+Usage:
+    python3 density.py R131 300 10 --widening 40
+"""
+from __future__ import annotations
+
+import argparse
+import math
+from dataclasses import dataclass, field
+from typing import Optional
+
+INF = math.inf
+
+# ---------------------------------------------------------------------------
+# 1. Rule data
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Subzone:
+    code: str
+    family: str                      # R1 | R2 | R2C (complexes) | R1X (indexed)
+    far: Optional[float]             # حداکثر تراکم ساختمانی (%)
+    floors: Optional[int]            # حداکثر تعداد طبقات مسکونی
+    coverage: Optional[float]        # حداکثر سطح اشغال (%)
+    min_street: Optional[float]      # حداقل عرض معبر (m); None = no width rule
+    max_height: Optional[float]      # حداکثر ارتفاع (m), with basement
+    min_subdivision: Optional[float] # حداقل مساحت تفکیک (TBL-02)
+    min_lot: Optional[float]         # حداقل مساحت قطعه
+    open_per_unit: Optional[float]   # حداقل فضای باز به‌ازای هر واحد (m²)
+    status_quo: bool = False
+    notes: tuple = ()
+
+
+def _z(code, fam, far, fl, cov, st, h, sub, lot, op, notes=()):
+    return Subzone(code, fam, far, fl, cov, st, h, sub, lot, op, False, notes)
+
+
+SUBZONES: dict[str, Subzone] = {z.code: z for z in [
+    # TBL-17 / ZS-R*  (heights in printed reading)
+    _z("R111", "R1", 120, 2, 60, 6, 11.00, 210, 70, 30),
+    _z("R121", "R1", 180, 3, 60, 8, 14.20, 300, 250, 25),
+    _z("R122", "R1", 240, 4, 60, 10, 17.40, 400, 300, 20,
+       ("OI-02: ارتفاع در جدول 17 = 17.40 و در برگه پهنه = 12.40؛ 17.40 به کار رفت",)),
+    _z("R131", "R1", 260, 5, 55, 12, 21.60, 500, 350, 20),
+    _z("R132", "R1", 280, 6, 50, 16, 23.80, 500, 400, 20),
+    Subzone("R211", "R2", None, None, None, None, None, None, None, None, True,
+            ("تثبیت الگوی وضع موجود تا تهیه و تصویب طرح ویژه مداخله",)),
+    _z("R221", "R2", 200, 4, 55, 10, 17.40, 250, 250, 25),
+    _z("R222", "R2", 240, 5, 50, 12, 21.60, 300, 300, 20),
+    Subzone("R231", "R2", None, None, None, None, None, None, None, None, True,
+            ("تثبیت وضع موجود",)),
+    _z("R241", "R2", 300, 9, 35, 24, 33.40, 800, 600, 20),
+    _z("R242", "R2", 350, 12, 30, 24, 43.00, 1200, 800, 25, ("نیمه‌پیوسته",)),
+    _z("R251", "R2C", 120, 5, 25, None, 21.60, 5000, 2000, 25, ("با ارائه طرح توجیهی و ناپیوسته",)),
+    _z("R252", "R2C", 180, 8, 25, None, 30.10, 5000, 2000, 20, ("با ارائه طرح توجیهی و ناپیوسته",)),
+    _z("R253", "R2C", 230, 10, 25, None, 36.50, 10000, 5000, 25, ("با ارائه طرح توجیهی و ناپیوسته",)),
+    _z("R254", "R2C", 280, 12, 25, None, 43.00, 10000, 5000, 25, ("با ارائه طرح توجیهی و ناپیوسته",)),
+    _z("R255", "R2C", 350, None, 25, None, None, 10000, 5000, 25,
+       ("ارتفاع نامحدود (نشانه‌های شهری)؛ طرح توجیهی و ناپیوسته",
+        "ردیف R255 در جدول 17 سلول ادغام‌شده دارد؛ سطح اشغال 25 فرض شد — با PDF تطبیق شود")),
+    # TBL-19  indexed zone (region 1)
+    _z("R1-121", "R1X", 240, 4, 60, None, 14.00, 300, 300, None,
+       ("پهنه اندیس‌دار جدول 19: 4 طبقه روی زیرزمین؛ سطح اشغال همکف و طبقات 60",
+        "حداقل عرض معبر و فضای باز در جدول 19 نیامده")),
+]}
+
+# TBL-18: (S_min, S_max, far, min_street, floors, coverage); S_min <= S < S_max
+# Garbled doc bounds such as "70> > S140" are read as 70 <= S < 140.
+TABLE_18: dict[str, list[tuple]] = {
+    "R121": [(70, 140, 120, 6, 2, 60), (140, 250, 150, 8, 3, 60), (250, INF, 180, 8, 3, 60)],
+    "R122": [(70, 140, 120, 6, 2, 60), (140, 180, 150, 8, 3, 60), (180, 300, 180, 8, 3, 60),
+             (300, INF, 240, 10, 4, 60)],
+    "R131": [(70, 140, 110, 6, 2, 55), (140, 180, 145, 8, 3, 55), (180, 250, 165, 8, 3, 55),
+             (250, 350, 220, 10, 4, 55), (350, INF, 260, 12, 5, 55)],
+    "R132": [(70, 140, 100, 6, 2, 50), (140, 180, 130, 8, 3, 50), (180, 250, 150, 8, 3, 50),
+             (250, 350, 200, 10, 4, 50), (350, 400, 240, 12, 5, 50), (400, INF, 280, 16, 6, 50)],
+    "R221": [(70, 140, 110, 6, 2, 55), (140, 180, 140, 8, 3, 55), (180, 250, 160, 8, 3, 55),
+             (250, INF, 200, 10, 4, 55)],
+    "R222": [(70, 140, 100, 6, 2, 50), (140, 180, 130, 8, 3, 50), (180, 250, 150, 8, 3, 50),
+             (250, 300, 200, 10, 4, 50), (300, INF, 240, 12, 5, 50)],
+}
+
+# TBL-16: street width -> max residential floors
+TABLE_16 = [(20, 8), (16, 6), (12, 5), (10, 4), (8, 3), (6, 2)]
+
+# Height of the plain-R1 zone with the same floor count (used when a TBL-18 row
+# lowers the floors; the plan gives no height for those rows -> assumption A4).
+HEIGHT_BY_FLOORS = {2: 11.00, 3: 14.20, 4: 17.40, 5: 21.60, 6: 23.80}
+OPEN_BY_FLOORS = {2: 30, 3: 25, 4: 20, 5: 20, 6: 20}
+
+R1_LADDER = ["R111", "R121", "R122", "R131", "R132"]   # 2-11-12 class order
+MIN_UNIT_AREA = 50                                      # 3-1-6
+NO_BASEMENT_HEIGHT_CUT = 1.5                            # TBL-17 footnote
+PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
+
+
+def floors_by_street(width: float) -> Optional[int]:
+    for w_min, fl in TABLE_16:
+        if width >= w_min:
+            return fl
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 2. Policy: every open interpretation in one place (see ALGORITHM.md §6)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Policy:
+    # P1: area that picks the TBL-18 row when widening > 10%: "density" (deed) or "coverage" (net)
+    row_area_basis: str = "density"
+    # P2: widening share exactly 10% -> case "a" (<10%) or "b" (>10%)
+    widening_exactly_10: str = "a"
+    # P3: does the extra floor of 2-9-24(ب) override TBL-16?
+    widening_floor_overrides_t16: bool = False
+    # P4: for width >= 20 m, TBL-16 (8 floors) does not cap zones that set their own width rule
+    t16_open_above_20: bool = True
+    # P5: 2-11-13 "ده درصد": "points" = +10 percentage points of FAR, "relative" = +10% of FAR
+    worn_fabric_bonus_mode: str = "points"
+    # P6: 3-1-10 basement "+10%": "points" = coverage+10 points, "relative" = coverage×1.10
+    basement_extra_mode: str = "points"
+    # P7: may 2-11-12 and 2-11-13 bonuses add up?
+    stack_incentives: bool = False
+    # P8: below 6 m street width (not in TBL-16): refuse (True) or allow 2 floors (False)
+    refuse_below_6m: bool = True
+
+
+# ---------------------------------------------------------------------------
+# 3. Input / output
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class Parcel:
+    zone: str
+    deed_area: float                     # مساحت سند (اصلاح‌شده طبق 2-9-23)
+    street_width: float                  # عرض گذر پیشنهادی طرح (m)؛ برای چندبر: عریض‌ترین
+    widening_area: float = 0.0           # مساحتی از پلاک که در طرح تعریض (مورد مسیر) است
+    mosha_area_after_setbacks: Optional[float] = None  # 2-9-22: زمین مشاعی پس از آخرین عقب‌نشینی
+    has_basement: bool = True
+    parking_ok: bool = True              # 3-1-2 + 3-1-6
+    in_garden_protection: bool = False   # محدوده استحفاظی باغات (استثنای 2-11-12)
+    in_heritage_area: bool = False       # 2-11-12 تبصره
+    in_worn_fabric: bool = False         # بافت فرسوده (2-11-13)
+    merged_parcels: int = 1              # تعداد قطعات تجمیع‌شده
+    desired_units: Optional[int] = None
+    ramp_open_area: float = 0.0          # رمپ در فضای باز (3-1-33 تبصره 2)
+    deed_matches_site: bool = True       # 2-9-23
+
+
+@dataclass
+class Result:
+    status: str                          # ok | status_quo | special_plan | not_covered
+    zone: str
+    applied_rule: str = ""               # which row/zone produced the numbers
+    area_density_base: float = 0.0
+    area_coverage_base: float = 0.0
+    far_pct: Optional[float] = None
+    far_area: Optional[float] = None             # زیربنای مجاز محسوب در تراکم
+    far_area_realizable: Optional[float] = None  # با سقف طبقات × سطح اشغال
+    coverage_pct: Optional[float] = None
+    coverage_area: Optional[float] = None
+    basement_coverage_area: Optional[float] = None
+    floors: Optional[int] = None
+    floors_if_coverage_reduced: Optional[int] = None   # 3-1-7
+    max_height: Optional[float] = None
+    open_per_unit: Optional[float] = None
+    open_area: Optional[float] = None
+    max_units: Optional[int] = None
+    trace: list = field(default_factory=list)    # (rule id, text)
+    flags: list = field(default_factory=list)    # warnings needing human judgment
+
+    def log(self, rule: str, text: str):
+        self.trace.append((rule, text))
+
+    def flag(self, text: str):
+        self.flags.append(text)
+
+
+# ---------------------------------------------------------------------------
+# 4. Algorithm
+# ---------------------------------------------------------------------------
+
+
+def compute(p: Parcel, pol: Policy = Policy()) -> Result:
+    if p.zone[:1] in ("S", "M"):
+        r = Result("not_covered", p.zone)
+        r.log("3-2-3 / 3-3", "پهنه فعالیت/مختلط: تراکم در فایل غیرمسکونی است؛ برای مسکونی سطح اشغال 60٪، "
+                             "طبقات پهنه S و فضای باز پهنه همتراز (جدول 17) اعمال می‌شود.")
+        return r
+    if p.zone == "G21":
+        return garden_residential(p.deed_area)
+    if p.zone not in SUBZONES:
+        raise ValueError(f"کد زیرپهنه ناشناخته: {p.zone}")
+    z = SUBZONES[p.zone]
+    r = Result("ok", z.code)
+    for n in z.notes:
+        r.flag(n)
+
+    # Step 1 — status-quo zones
+    if z.status_quo:
+        r.status = "status_quo"
+        r.log("TBL-17", z.notes[0])
+        return r
+
+    # Step 2 — area bases (2-9-23, 2-9-22, 2-9-24)
+    if not p.deed_matches_site:
+        r.flag("2-9-23: مساحت سند با وضع موجود مغایرت دارد؛ پیش از صدور پروانه سند اصلاح شود.")
+    a_den = a_cov = p.deed_area
+    widening_case = None
+    if p.mosha_area_after_setbacks is not None:
+        a_cov = p.mosha_area_after_setbacks
+        r.log("2-9-22", f"زمین مشاعی: مبنای سطح اشغال = مساحت پس از آخرین عقب‌نشینی = {a_cov:g}")
+    if p.widening_area > 0:
+        share = p.widening_area / p.deed_area
+        widening_case = "b" if share > 0.10 or (share == 0.10 and pol.widening_exactly_10 == "b") else "a"
+        if widening_case == "a":
+            r.log("2-9-24 الف", f"سهم تعریض {share:.1%} (<10٪): سطح اشغال و تراکم بر اساس سند اولیه.")
+        else:
+            a_cov = min(a_cov, p.deed_area - p.widening_area)
+            r.log("2-9-24 ب", f"سهم تعریض {share:.1%} (>10٪): سطح اشغال بر اساس باقیمانده "
+                              f"({a_cov:g})، تراکم بر اساس سند ({a_den:g})؛ تا یک طبقه اضافه مجاز.")
+        if share == 0.10:
+            r.flag("سهم تعریض دقیقاً 10٪ است؛ متن فقط «کمتر» و «بیش از» را تعریف کرده (P2).")
+    r.area_density_base, r.area_coverage_base = a_den, a_cov
+    s = a_den if pol.row_area_basis == "density" else a_cov
+
+    # Step 3 — lots over one hectare in R1 (except R111): adaptation plan
+    if z.family == "R1" and z.code != "R111" and p.deed_area > 10000:
+        r.status = "special_plan"
+        r.coverage_pct = 25
+        r.log("2-11-14 / TBL-15", "قطعه بیش از 1 هکتار در R1: نیازمند طرح انطباق و تصویب کمیسیون ماده پنج؛ "
+                                  "سطح اشغال حداکثر 25٪، حداقل عرض گذر 36 متر؛ تراکم/طبقات/ارتفاع بر اساس طرح انطباق.")
+        if p.street_width < 36:
+            r.flag("عرض گذر کمتر از 36 متر است (شرط جدول 15).")
+        return r
+    if z.family == "R2C":
+        r.flag("مجتمع مسکونی: ارائه طرح توجیهی الزامی است (جدول 17).")
+
+    # Step 4 — base row by lot size and street width (3-1-2, 3-1-3, TBL-17/18, TBL-16)
+    row = _select_row(z, s, p.street_width, pol, r)
+    if row is None:
+        r.status = "not_covered"
+        return r
+    zone_used, far, floors, cov, label = row
+    r.applied_rule = label
+
+    # Step 5 — incentives
+    bonus_floors_far = 0.0
+    incentive_used = False
+    if z.family == "R1":
+        res = _incentive_large_lot(z, p, pol, r, current=(zone_used, far, floors, cov, label))
+        if res:
+            zone_used, far, floors, cov, label, bonus_floors_far = res
+            r.applied_rule = label
+            incentive_used = True
+    if p.in_worn_fabric and p.merged_parcels > 2:
+        if incentive_used and not pol.stack_incentives:
+            r.flag("تشویق بافت فرسوده (2-11-13) با تشویق 2-11-12 جمع نشد (P7).")
+        elif p.deed_area < 210:
+            r.log("2-11-13", "مساحت تجمیعی کمتر از 210 متر است؛ تشویق تجمیع تعلق نمی‌گیرد.")
+        else:
+            extra = p.merged_parcels - 2
+            raw = 10 * extra if pol.worn_fabric_bonus_mode == "points" else far * 0.10 * extra
+            bonus = min(raw, cov)
+            far += bonus
+            r.log("2-11-13", f"تجمیع {p.merged_parcels} قطعه در بافت فرسوده: +{bonus:g} واحد درصد تراکم "
+                             f"(سقف یک طبقه = {cov:g}٪).")
+            r.flag("تراکم تشویقی 2-11-13 طبقه اضافه تعریف نکرده؛ ممکن است با سقف طبقات قابل تحقق نباشد.")
+    far += bonus_floors_far
+
+    # Step 6 — floors cap
+    cap = _t16_cap(z, zone_used, p.street_width, pol)
+    if cap is not None and floors > cap:
+        r.log("3-1-4 / TBL-16", f"عرض گذر {p.street_width:g} متر: سقف طبقات از {floors} به {cap} کاهش یافت.")
+        floors = cap
+    base_floors = floors
+    coverage_area = round(cov / 100 * a_cov, 2)
+    far_area = round(far / 100 * a_den, 2)
+
+    extra_widening_floor = 0
+    if widening_case == "b" and coverage_area * floors < far_area:
+        allowed = floors + 1
+        if cap is not None and allowed > cap and not pol.widening_floor_overrides_t16:
+            r.flag("2-9-24 ب یک طبقه اضافه می‌دهد ولی جدول 16 اجازه نمی‌دهد (P3)؛ طبقه اضافه اعمال نشد.")
+        else:
+            extra_widening_floor = 1
+            r.log("2-9-24 ب", "یک طبقه اضافه برای رسیدن به تراکم نهایی (با رعایت حقوق مجاورین).")
+    floors += extra_widening_floor
+
+    if z.family == "R1":
+        alt = base_floors + 1
+        if cap is None or alt <= cap:
+            r.floors_if_coverage_reduced = alt + extra_widening_floor
+            r.log("3-1-7", f"در صورت کاهش سطح اشغال، تا {alt + extra_widening_floor} طبقه "
+                           f"(با همان سقف تراکم) مجاز است.")
+
+    # Step 7 — height
+    h = SUBZONES[zone_used].max_height
+    if floors != SUBZONES[zone_used].floors:
+        h = HEIGHT_BY_FLOORS.get(floors)
+        if h is None:
+            r.flag(f"حداکثر ارتفاع برای {floors} طبقه در طرح تعریف نشده؛ تصمیم کمیسیون لازم است.")
+        else:
+            r.flag("ارتفاع برای این تعداد طبقات در ردیف اعمال‌شده نیامده؛ ارتفاع پهنه R1 هم‌طبقه به کار رفت (A4).")
+    if h is not None and not p.has_basement:
+        h -= NO_BASEMENT_HEIGHT_CUT
+        r.log("TBL-17 *", "بدون زیرزمین: 1.5 متر از حداکثر ارتفاع کسر شد.")
+    if p.in_heritage_area:
+        r.flag("2-11-12 تبصره: در حریم میراث، اگر ضوابط ارتفاعی میراث فرهنگی کمتر باشد ملاک است.")
+
+    # Step 8 — areas, basement, open space, units
+    r.far_pct = far
+    r.far_area = far_area = round(far / 100 * a_den, 2)
+    r.coverage_pct, r.coverage_area = cov, coverage_area
+    r.floors, r.max_height = floors, h
+    r.far_area_realizable = min(far_area, floors * coverage_area)
+    if r.far_area_realizable < far_area - 1e-6:
+        r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
+               f"{coverage_area:.1f} قابل تحقق نیست.")
+    b_pct = cov + 10 if pol.basement_extra_mode == "points" else cov * 1.10
+    r.basement_coverage_area = b_pct / 100 * a_cov
+    r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
+
+    op = SUBZONES[zone_used].open_per_unit
+    if op is None or base_floors != SUBZONES[zone_used].floors:
+        op = OPEN_BY_FLOORS.get(base_floors, op)
+        r.flag("حداقل فضای باز برای این ردیف/طبقات در جدول نیامده؛ مقدار پهنه R1 هم‌طبقه به کار رفت (A6).")
+    r.open_per_unit = op
+    r.open_area = round(a_cov - coverage_area - p.ramp_open_area, 2)
+    units_open = math.floor(r.open_area / op) if op else None
+    units_size = math.floor(r.far_area_realizable / MIN_UNIT_AREA)
+    r.max_units = min(u for u in (units_open, units_size) if u is not None)
+    r.log("3-1-5 / 3-1-6", f"سقف واحد: فضای باز {r.open_area:.1f}÷{op} = {units_open}، "
+                           f"حداقل 50 مترمربع = {units_size} ← {r.max_units} واحد.")
+    if p.desired_units and p.desired_units > r.max_units:
+        r.flag(f"{p.desired_units} واحد درخواستی بیش از سقف {r.max_units} است؛ طبق 3-1-5 تعداد واحد یا تراکم کاهش یابد.")
+    if not p.parking_ok:
+        r.flag("3-1-2: استفاده از این تراکم منوط به تأمین پارکینگ (حداقل یک واحد به‌ازای هر واحد مسکونی) است.")
+    if z.family == "R1":
+        r.log("3-1-33", "اگر پارکینگ در زیرزمین تأمین شود، مازاد پیلوت تا سطح اشغال همکف می‌تواند مسکونی شود.")
+    r.log("3-1-8", "تعداد طبقات از اولین طبقه مسکونی روی زیرزمین یا پیلوت شمرده می‌شود.")
+    return r
+
+
+def _t16_cap(z: Subzone, zone_used: str, width: float, pol: Policy) -> Optional[int]:
+    t16 = floors_by_street(width)
+    if t16 is None:
+        return 0 if pol.refuse_below_6m else 2
+    zu = SUBZONES.get(zone_used, z)
+    if pol.t16_open_above_20 and width >= 20 and (zu.min_street is None or width >= zu.min_street):
+        return None
+    return t16
+
+
+def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
+    """Return (zone_code, far, floors, coverage, label) or None."""
+    if floors_by_street(w) is None and pol.refuse_below_6m:
+        r.log("TBL-16", f"عرض گذر {w:g} متر کمتر از 6 متر است و در جدول 16 تعریف نشده.")
+        r.flag("عرض گذر کمتر از 6 متر: خارج از جداول؛ تصمیم کمیسیون لازم است (P8).")
+        return None
+    if z.code in TABLE_18:
+        rows = [row for row in TABLE_18[z.code] if s >= row[0]]
+        if not rows:
+            r.log("3-1-3", f"مساحت {s:g} کمتر از کوچک‌ترین ردیف جدول 18 (70 مترمربع) است.")
+            r.flag("قطعه کوچک‌تر از حد جدول 18؛ ضابطه‌ای در طرح نیست.")
+            return None
+        by_area = max(rows, key=lambda x: x[0])
+        ok = [row for row in rows if w >= row[3]]
+        if not ok:
+            r.flag(f"عرض گذر {w:g} حتی برای کوچک‌ترین ردیف جدول 18 کافی نیست.")
+            return None
+        row = max(ok, key=lambda x: x[2])
+        lo, hi, far, st, fl, cov = row
+        r.log("3-1-3 / TBL-18", f"مساحت {s:g}: ردیف [{lo:g}، {hi:g}) ← تراکم {by_area[2]}٪.")
+        if row is not by_area:
+            r.log("3-1-2", f"عرض گذر {w:g} کمتر از {by_area[3]} است؛ ردیف پایین‌تر با تراکم {far}٪ اعمال شد.")
+        return z.code, far, fl, cov, f"TBL-18 {z.code} [{lo:g}–{hi:g})"
+
+    # zones without TBL-18
+    if z.min_lot is not None and s < z.min_lot:
+        r.log("3-1-3", f"مساحت {s:g} کمتر از حداقل قطعه {z.code} ({z.min_lot:g}) است و جدول کاهش ندارد.")
+        r.flag("ضابطه کاهش برای این زیرپهنه در طرح نیامده؛ تصمیم کمیسیون لازم است.")
+        return None
+    far, fl, cov = z.far, z.floors, z.coverage
+    label = f"TBL-17 {z.code}"
+    r.log("TBL-17", f"{z.code}: تراکم {far}٪، {fl or 'نامحدود'} طبقه، سطح اشغال {cov}٪.")
+    if z.min_street is not None and w < z.min_street:
+        t16 = floors_by_street(w)
+        new_fl = min(fl, t16)
+        new_far = min(far, new_fl * cov)
+        r.log("3-1-2 / 3-1-4", f"عرض گذر {w:g} < {z.min_street:g}: طبقات {new_fl}، تراکم {new_far:g}٪ "
+                               f"(= طبقات × سطح اشغال).")
+        r.flag("کاهش تراکم بر اساس «طبقات × سطح اشغال» استنتاج است، نه متن صریح (A3).")
+        far, fl, label = new_far, new_fl, label + " (کاهش‌یافته با عرض گذر)"
+    return z.code, far, fl, cov, label
+
+
+def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current):
+    """2-11-12: lots >= 3x / 5x min subdivision climb 1 / 2 classes, or get extra floors at the top."""
+    if p.in_garden_protection:
+        r.log("2-11-12", "در محدوده استحفاظی باغات، تشویق قطعات بزرگ اعمال نمی‌شود.")
+        return None
+    if z.code not in R1_LADDER:
+        return None
+    ratio = p.deed_area / z.min_subdivision
+    steps = 2 if ratio >= 5 else 1 if ratio >= 3 else 0
+    if not steps:
+        return None
+    i = R1_LADDER.index(z.code)
+    top = len(R1_LADDER) - 1
+    width = p.street_width
+    if i == top:
+        # extra floors equal to the last floor's area, subject to street width
+        cap = _t16_cap(z, z.code, width, pol)
+        k = steps if cap is None else max(0, min(steps, cap - z.floors))
+        if k == 0:
+            r.log("2-11-12", "پهنه رده آخر: عرض گذر اجازه طبقه تشویقی نمی‌دهد.")
+            return None
+        r.log("2-11-12", f"مساحت {ratio:.1f} برابر حد نصاب تفکیک؛ پهنه رده آخر: {k} طبقه تشویقی "
+                         f"(هر کدام = زیربنای آخرین طبقه).")
+        return z.code, z.far, z.floors + k, z.coverage, f"2-11-12 {z.code}+{k} طبقه", k * z.coverage
+    target = None
+    for j in range(min(i + steps, top), i, -1):
+        t = SUBZONES[R1_LADDER[j]]
+        cap = _t16_cap(t, t.code, width, pol)
+        if width >= t.min_street and (cap is None or cap >= t.floors):
+            target = t
+            break
+    if target is None:
+        r.log("2-11-12", "مساحت شرایط تشویق را دارد ولی عرض گذر برای پهنه بالاتر کافی نیست.")
+        return None
+    if R1_LADDER.index(target.code) - i < steps:
+        r.log("2-11-12", f"به دلیل عرض گذر یا «تا دو رده بالاتر»، فقط تا {target.code} ارتقا ممکن است.")
+    r.log("2-11-12", f"مساحت {ratio:.1f} برابر حد نصاب تفکیک: ضابطه {target.code} "
+                     f"(تراکم {target.far}٪، سطح اشغال {target.coverage}٪) اعمال شد.")
+    r.flag("در تشویق 2-11-12 طبقات/ارتفاع/فضای باز پهنه مقصد به کار رفت؛ متن فقط سطح اشغال و تراکم را نام برده (A5).")
+    if p.in_heritage_area:
+        r.flag("2-11-12 تبصره: ضوابط ارتفاعی میراث فرهنگی ممکن است تشویق را محدود کند.")
+    return target.code, target.far, target.floors, target.coverage, f"2-11-12 → {target.code}", 0.0
+
+
+# ---------------------------------------------------------------------------
+# 5. Garden-residential (G21, 3-4-14-2)
+# ---------------------------------------------------------------------------
+
+
+def garden_residential(area: float, previously_subdivided: bool = False) -> Result:
+    r = Result("ok", "G21")
+    r.area_density_base = r.area_coverage_base = area
+    if area >= 5000:
+        far, cov, rule = 45, 15, "3-4-14-2-2 (2)"
+    elif area >= 3000:
+        far, cov, rule = 30, 15, "3-4-14-2-2 (1)"
+    elif area >= 2000 or previously_subdivided:
+        far, cov, rule = 20, 10, "3-4-14-2-1"
+    else:
+        r.status = "not_covered"
+        r.log("3-4-14-2-1", "حداقل تفکیک باغ مسکونی 2000 مترمربع است.")
+        return r
+    r.far_pct, r.coverage_pct = far, cov
+    r.far_area, r.coverage_area = far / 100 * area, cov / 100 * area
+    r.floors = 4
+    r.log(rule, f"تراکم {far}٪، سطح اشغال {cov}٪؛ حداکثر 4 طبقه؛ فاصله از هر ضلع: 4/8/12/16 متر برای 1 تا 4 طبقه.")
+    if previously_subdivided and area < 2000 and r.coverage_area < 150:
+        r.coverage_area = 150
+        r.log("3-4-14-2-2 تبصره 1", "قطعه تفکیکی قبلی: تا 150 مترمربع سطح اشغال در دو طبقه و یک زیرزمین مجاز است.")
+        r.floors = 2
+    r.far_area_realizable = min(r.far_area, r.floors * r.coverage_area)
+    r.flag("تبصره 4: با استفاده از مزایای قطعات بزرگ‌تر هر تفکیک بعدی ممنوع و در سند قید می‌شود.")
+    return r
+
+
+# ---------------------------------------------------------------------------
+# 6. Counted floor area of a design (checks a design against far_area)
+# ---------------------------------------------------------------------------
+
+# space kind -> (fraction counted, rule)
+COUNTED = {
+    "residential": (1.0, "1-15"),
+    "private_storage": (1.0, "2-9-2 تبصره"),
+    "balcony_1side_closed": (1 / 2, "2-9-1"),
+    "balcony_2sides_closed": (2 / 3, "2-9-1"),
+    "balcony_enclosed": (1.0, "2-9-1"),
+    "stair_system": (0.0, "1-15"),
+    "emergency_stair": (0.0, "2-9-19"),
+    "common_parking_storage_utility": (0.0, "1-15 / 2-9-2 (در حد سطح اشغال)"),
+    "ground_recess_entry": (0.0, "2-9-18 (اختلاف ارتفاع ≤ 0.6 متر)"),
+    "cooler_cover": (0.0, "2-9-4"),
+    "ramp_open": (0.0, "2-4-1-16"),
+    "yard_toilet": (0.0, "3-1-20 (حداکثر 3 مترمربع)"),
+}
+
+
+def counted_area(spaces: list[dict], lot_area: float, coverage_area: float) -> tuple[float, list]:
+    """spaces: [{"kind": ..., "area": m², "level": "basement|pilot|floor"}]. Returns (counted m², log)."""
+    total, log = 0.0, []
+    excluded_parking = 0.0
+    for sp in spaces:
+        kind, a = sp["kind"], sp["area"]
+        if kind == "patio":            # 2-6-5 / 1-14
+            frac, rule = (0.0, "2-6-5 (>24)") if a > 24 else (1.0, "1-14 (≤24)")
+        elif kind == "light_well":     # 1-14
+            frac, rule = (1.0, "1-14 (<24)") if a < 24 else (0.0, "2-6-5 (≥24)")
+        elif kind == "back_yard":      # 1-14
+            frac, rule = (1.0, "1-14 (<10)") if a < 10 else (0.0, "1-14 (≥10)")
+        elif kind == "north_yard":     # 2-6-4
+            frac, rule = (1.0, "2-6-4 (<6٪ زمین)") if a < 0.06 * lot_area else (0.0, "2-6-4 (>6٪ زمین)")
+        elif kind == "yard_toilet" and a > 3:
+            frac, rule = (a - 3) / a, "3-1-20 (مازاد بر 3 مترمربع)"
+        elif kind == "common_parking_storage_utility":
+            room = max(0.0, coverage_area - excluded_parking) if sp.get("level") != "basement" else INF
+            free = min(a, room)
+            excluded_parking += free if sp.get("level") != "basement" else 0
+            frac, rule = (a - free) / a if a else 0, "2-9-2 (مازاد بر سطح اشغال محسوب)"
+        else:
+            frac, rule = COUNTED[kind]
+        total += a * frac
+        log.append((kind, a, round(a * frac, 2), rule))
+    return total, log
+
+
+def storage_limit(useful_area: float) -> float:
+    """3-1-17: max storage per unit."""
+    return 12.0 if useful_area < 200 else 0.10 * useful_area
+
+
+# ---------------------------------------------------------------------------
+# 7. CLI
+# ---------------------------------------------------------------------------
+
+
+def report(r: Result) -> str:
+    f = lambda v, u="": "—" if v is None else (f"{v:,.1f}{u}" if isinstance(v, float) else f"{v}{u}")
+    out = [f"زیرپهنه: {r.zone}   وضعیت: {r.status}   ضابطه اعمال‌شده: {r.applied_rule}",
+           f"مبنای تراکم: {f(r.area_density_base)}   مبنای سطح اشغال: {f(r.area_coverage_base)}",
+           f"تراکم: {f(r.far_pct, '٪')} = {f(r.far_area)} m²  (قابل تحقق: {f(r.far_area_realizable)} m²)",
+           f"سطح اشغال: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   زیرزمین: {f(r.basement_coverage_area)} m²",
+           f"طبقات: {f(r.floors)}   با کاهش سطح اشغال: {f(r.floors_if_coverage_reduced)}   "
+           f"ارتفاع: {f(r.max_height, ' m')} (+0.8 تا 1 متر جان‌پناه)",
+           f"فضای باز/واحد: {f(r.open_per_unit)}   فضای باز: {f(r.open_area)} m²   سقف واحد: {f(r.max_units)}",
+           "", "مسیر محاسبه:"]
+    out += [f"  [{rule}] {t}" for rule, t in r.trace]
+    if r.flags:
+        out += ["", "نیازمند بررسی کارشناس:"] + [f"  ⚠ {x}" for x in r.flags]
+    return "\n".join(out)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="محاسبه ضوابط ساخت‌وساز پلاک مسکونی — طرح تفصیلی شیراز")
+    ap.add_argument("zone")
+    ap.add_argument("area", type=float, help="مساحت سند")
+    ap.add_argument("width", type=float, help="عرض گذر پیشنهادی")
+    ap.add_argument("--widening", type=float, default=0, help="مساحت مورد تعریض")
+    ap.add_argument("--mosha", type=float, help="مساحت پس از آخرین عقب‌نشینی (زمین مشاعی)")
+    ap.add_argument("--no-basement", action="store_true")
+    ap.add_argument("--no-parking", action="store_true")
+    ap.add_argument("--garden-protection", action="store_true")
+    ap.add_argument("--heritage", action="store_true")
+    ap.add_argument("--worn", type=int, metavar="N", help="بافت فرسوده با N قطعه تجمیعی")
+    ap.add_argument("--units", type=int)
+    a = ap.parse_args()
+    p = Parcel(a.zone, a.area, a.width, a.widening, a.mosha, not a.no_basement, not a.no_parking,
+               a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units)
+    print(report(compute(p)))
+
+
+if __name__ == "__main__":
+    main()
