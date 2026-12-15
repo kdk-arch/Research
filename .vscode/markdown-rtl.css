@@ -1,0 +1,4 @@
+/* Persian docs: right-to-left text, but keep code and diagrams' code left-to-right. */
+body { direction: rtl; text-align: right; }
+pre, code, kbd { direction: ltr; text-align: left; unicode-bidi: isolate; }
+table { direction: rtl; }
