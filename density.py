@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import sys
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -557,7 +558,7 @@ def report(r: Result) -> str:
 
 def main():
     ap = argparse.ArgumentParser(description="محاسبه ضوابط ساخت‌وساز پلاک مسکونی — طرح تفصیلی شیراز")
-    ap.add_argument("zone")
+    ap.add_argument("zone", choices=list(SUBZONES), metavar="zone", help="کد پهنه، مثلاً R131")
     ap.add_argument("area", type=float, help="مساحت سند")
     ap.add_argument("width", type=float, help="عرض گذر پیشنهادی")
     ap.add_argument("--widening", type=float, default=0, help="مساحت مورد تعریض")
@@ -568,7 +569,15 @@ def main():
     ap.add_argument("--heritage", action="store_true")
     ap.add_argument("--worn", type=int, metavar="N", help="بافت فرسوده با N قطعه تجمیعی")
     ap.add_argument("--units", type=int)
-    a = ap.parse_args()
+    argv = sys.argv[1:]
+    if not argv:
+        # Started with no arguments (e.g. VS Code "Run Python File"): ask for the required ones.
+        print("پهنه‌ها:", " ".join(SUBZONES))
+        argv = [input("zone (e.g. R131): ").strip(),
+                input("area (مساحت سند, m²): ").strip(),
+                input("width (عرض گذر, m): ").strip()]
+        argv += input("extra options (optional, e.g. --widening 40): ").split()
+    a = ap.parse_args(argv)
     p = Parcel(a.zone, a.area, a.width, a.widening, a.mosha, not a.no_basement, not a.no_parking,
                a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units)
     print(report(compute(p)))
