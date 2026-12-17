@@ -89,9 +89,6 @@ TABLE_18: dict[str, list[tuple]] = {
              (250, 300, 200, 10, 4, 50), (300, INF, 240, 12, 5, 50)],
 }
 
-# TBL-16: street width -> max residential floors
-TABLE_16 = [(20, 8), (16, 6), (12, 5), (10, 4), (8, 3), (6, 2)]
-
 # Height of the plain-R1 zone with the same floor count (used when a TBL-18 row
 # lowers the floors; the plan gives no height for those rows -> assumption A4).
 HEIGHT_BY_FLOORS = {2: 11.00, 3: 14.20, 4: 17.40, 5: 21.60, 6: 23.80}
@@ -101,13 +98,6 @@ R1_LADDER = ["R111", "R121", "R122", "R131", "R132"]   # 2-11-12 class order
 MIN_UNIT_AREA = 50                                      # 3-1-6
 NO_BASEMENT_HEIGHT_CUT = 1.5                            # TBL-17 footnote
 PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
-
-
-def floors_by_street(width: float) -> Optional[int]:
-    for w_min, fl in TABLE_16:
-        if width >= w_min:
-            return fl
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -121,18 +111,12 @@ class Policy:
     row_area_basis: str = "density"
     # P2: widening share exactly 10% -> case "a" (<10%) or "b" (>10%)
     widening_exactly_10: str = "a"
-    # P3: does the extra floor of 2-9-24(ب) override TBL-16?
-    widening_floor_overrides_t16: bool = False
-    # P4: for width >= 20 m, TBL-16 (8 floors) does not cap zones that set their own width rule
-    t16_open_above_20: bool = True
     # P5: 2-11-13 "ده درصد": "points" = +10 percentage points of FAR, "relative" = +10% of FAR
     worn_fabric_bonus_mode: str = "points"
     # P6: 3-1-10 basement "+10%": "points" = coverage+10 points, "relative" = coverage×1.10
     basement_extra_mode: str = "points"
     # P7: may 2-11-12 and 2-11-13 bonuses add up?
     stack_incentives: bool = False
-    # P8: below 6 m street width (not in TBL-16): refuse (True) or allow 2 floors (False)
-    refuse_below_6m: bool = True
 
 
 # ---------------------------------------------------------------------------
@@ -243,7 +227,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     if z.family == "R2C":
         r.flag("مجتمع مسکونی: ارائه طرح توجیهی الزامی است (جدول 17).")
 
-    # Step 4 — TBL-17 thresholds first; TBL-18 only if area or street falls short (3-1-2, 3-1-3, TBL-16)
+    # Step 4 — TBL-17 thresholds first; TBL-18 only if area or street falls short (3-1-2, 3-1-3); TBL-16 is not used
     row = _select_row(z, s, p.street_width, pol, r)
     if row is None:
         r.status = "not_covered"
@@ -275,31 +259,22 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
             r.flag("تراکم تشویقی 2-11-13 طبقه اضافه تعریف نکرده؛ ممکن است با سقف طبقات قابل تحقق نباشد.")
     far += bonus_floors_far
 
-    # Step 6 — floors cap
-    cap = _t16_cap(z, zone_used, p.street_width, pol)
-    if cap is not None and floors > cap:
-        r.log("3-1-4 / TBL-16", f"عرض گذر {p.street_width:g} متر: سقف طبقات از {floors} به {cap} کاهش یافت.")
-        floors = cap
+    # Step 6 — floors (from TBL-17/18 only)
     base_floors = floors
     coverage_area = round(cov / 100 * a_cov, 2)
     far_area = round(far / 100 * a_den, 2)
 
     extra_widening_floor = 0
     if widening_case == "b" and coverage_area * floors < far_area:
-        allowed = floors + 1
-        if cap is not None and allowed > cap and not pol.widening_floor_overrides_t16:
-            r.flag("2-9-24 ب یک طبقه اضافه می‌دهد ولی جدول 16 اجازه نمی‌دهد (P3)؛ طبقه اضافه اعمال نشد.")
-        else:
-            extra_widening_floor = 1
-            r.log("2-9-24 ب", "یک طبقه اضافه برای رسیدن به تراکم نهایی (با رعایت حقوق مجاورین).")
+        extra_widening_floor = 1
+        r.log("2-9-24 ب", "یک طبقه اضافه برای رسیدن به تراکم نهایی (با رعایت حقوق مجاورین).")
     floors += extra_widening_floor
 
     if z.family == "R1":
         alt = base_floors + 1
-        if cap is None or alt <= cap:
-            r.floors_if_coverage_reduced = alt + extra_widening_floor
-            r.log("3-1-7", f"در صورت کاهش سطح اشغال، تا {alt + extra_widening_floor} طبقه "
-                           f"(با همان سقف تراکم) مجاز است.")
+        r.floors_if_coverage_reduced = alt + extra_widening_floor
+        r.log("3-1-7", f"در صورت کاهش سطح اشغال، تا {alt + extra_widening_floor} طبقه "
+                       f"(با همان سقف تراکم) مجاز است.")
 
     # Step 7 — height
     h = SUBZONES[zone_used].max_height
@@ -349,22 +324,8 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     return r
 
 
-def _t16_cap(z: Subzone, zone_used: str, width: float, pol: Policy) -> Optional[int]:
-    t16 = floors_by_street(width)
-    if t16 is None:
-        return 0 if pol.refuse_below_6m else 2
-    zu = SUBZONES.get(zone_used, z)
-    if pol.t16_open_above_20 and width >= 20 and (zu.min_street is None or width >= zu.min_street):
-        return None
-    return t16
-
-
 def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
     """Return (zone_code, far, floors, coverage, label) or None."""
-    if floors_by_street(w) is None and pol.refuse_below_6m:
-        r.log("TBL-16", f"عرض گذر {w:g} متر کمتر از 6 متر است و در جدول 16 تعریف نشده.")
-        r.flag("عرض گذر کمتر از 6 متر: خارج از جداول؛ تصمیم کمیسیون لازم است (P8).")
-        return None
     # First test the lot against the TBL-17 thresholds (min lot area and min street width).
     area_ok = z.min_lot is None or s >= z.min_lot
     street_ok = z.min_street is None or w >= z.min_street
@@ -402,17 +363,10 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
         r.log("3-1-3", f"مساحت {s:g} کمتر از حداقل قطعه {z.code} ({z.min_lot:g}) است و جدول کاهش ندارد.")
         r.flag("ضابطه کاهش برای این زیرپهنه در طرح نیامده؛ تصمیم کمیسیون لازم است.")
         return None
-    far, fl, cov = z.far, z.floors, z.coverage
-    label = f"TBL-17 {z.code}"
-    if not street_ok:
-        t16 = floors_by_street(w)
-        new_fl = min(fl, t16)
-        new_far = min(far, new_fl * cov)
-        r.log("3-1-2 / 3-1-4", f"عرض گذر {w:g} < {z.min_street:g}: طبقات {new_fl}، تراکم {new_far:g}٪ "
-                               f"(= طبقات × سطح اشغال).")
-        r.flag("کاهش تراکم بر اساس «طبقات × سطح اشغال» استنتاج است، نه متن صریح (A3).")
-        far, fl, label = new_far, new_fl, label + " (کاهش‌یافته با عرض گذر)"
-    return z.code, far, fl, cov, label
+    # only the street is short, and TBL-18 has no rows for this zone
+    r.log("3-1-2", f"عرض گذر {w:g} کمتر از حداقل عرض معبر {z.code} ({z.min_street:g}) است و جدول 18 ردیفی برای آن ندارد.")
+    r.flag("ضابطه گذر باریک برای این زیرپهنه در جداول 17 و 18 نیامده؛ تصمیم کمیسیون لازم است.")
+    return None
 
 
 def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current):
@@ -430,20 +384,15 @@ def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current)
     top = len(R1_LADDER) - 1
     width = p.street_width
     if i == top:
-        # extra floors equal to the last floor's area, subject to street width
-        cap = _t16_cap(z, z.code, width, pol)
-        k = steps if cap is None else max(0, min(steps, cap - z.floors))
-        if k == 0:
-            r.log("2-11-12", "پهنه رده آخر: عرض گذر اجازه طبقه تشویقی نمی‌دهد.")
-            return None
+        # extra floors equal to the last floor's area
+        k = steps
         r.log("2-11-12", f"مساحت {ratio:.1f} برابر حد نصاب تفکیک؛ پهنه رده آخر: {k} طبقه تشویقی "
                          f"(هر کدام = زیربنای آخرین طبقه).")
         return z.code, z.far, z.floors + k, z.coverage, f"2-11-12 {z.code}+{k} طبقه", k * z.coverage
     target = None
     for j in range(min(i + steps, top), i, -1):
         t = SUBZONES[R1_LADDER[j]]
-        cap = _t16_cap(t, t.code, width, pol)
-        if width >= t.min_street and (cap is None or cap >= t.floors):
+        if width >= t.min_street:
             target = t
             break
     if target is None:

@@ -37,6 +37,11 @@ def test_street_below_6m():
     assert compute(Parcel("R121", 300, 5)).status == "not_covered"
 
 
+def test_narrow_street_without_table18_not_covered():
+    r = compute(Parcel("R241", 900, 20))          # R241 needs 24 m; TBL-18 has no rows, TBL-16 not used
+    assert r.status == "not_covered"
+
+
 def test_widening_under_10pct():
     r = compute(Parcel("R121", 300, 8, widening_area=20))
     assert r.area_coverage_base == 300 and r.far_area == 540
@@ -47,10 +52,8 @@ def test_widening_over_10pct():
     assert r.area_density_base == 300 and r.area_coverage_base == 260
     assert r.far_area == 660                      # 220% of deed
     assert r.coverage_area == 143                 # 55% of remainder
-    assert r.floors == 4                          # +1 blocked by TBL-16 (P3 default)
-    assert r.far_area_realizable == 572
-    r2 = compute(Parcel("R131", 300, 10, widening_area=40), Policy(widening_floor_overrides_t16=True))
-    assert r2.floors == 5 and r2.far_area_realizable == 660
+    assert r.floors == 5                          # 4 from TBL-18 row + 1 for widening (2-9-24 ب)
+    assert r.far_area_realizable == 660
 
 
 def test_incentive_one_class():
@@ -64,7 +67,7 @@ def test_incentive_limited_by_street():
 
 
 def test_incentive_top_class_extra_floor():
-    r = compute(Parcel("R132", 1500, 20))         # 3x of 500, width 20 -> T16 opens
+    r = compute(Parcel("R132", 1500, 20))         # 3x of 500 -> one incentive floor on top of 6
     assert r.floors == 7 and r.far_pct == 330
 
 
