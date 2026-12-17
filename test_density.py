@@ -9,6 +9,16 @@ def test_full_lot_table17():
     assert r.max_height == 21.60
 
 
+def test_table17_thresholds_checked_first():
+    r = compute(Parcel("R131", 400, 12))          # S >= 350 and w >= 12: TBL-17 applies directly
+    assert r.applied_rule == "TBL-17 R131"
+
+
+def test_short_street_falls_back_to_table18():
+    r = compute(Parcel("R131", 400, 10))          # area meets TBL-17, street 10 < 12 -> TBL-18
+    assert r.applied_rule.startswith("TBL-18") and (r.far_pct, r.floors) == (220, 4)
+
+
 def test_small_lot_table18():
     r = compute(Parcel("R132", 200, 16))          # 180 <= S < 250
     assert (r.far_pct, r.floors, r.coverage_pct) == (150, 3, 50)

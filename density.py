@@ -243,7 +243,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     if z.family == "R2C":
         r.flag("مجتمع مسکونی: ارائه طرح توجیهی الزامی است (جدول 17).")
 
-    # Step 4 — base row by lot size and street width (3-1-2, 3-1-3, TBL-17/18, TBL-16)
+    # Step 4 — TBL-17 thresholds first; TBL-18 only if area or street falls short (3-1-2, 3-1-3, TBL-16)
     row = _select_row(z, s, p.street_width, pol, r)
     if row is None:
         r.status = "not_covered"
@@ -365,6 +365,20 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
         r.log("TBL-16", f"عرض گذر {w:g} متر کمتر از 6 متر است و در جدول 16 تعریف نشده.")
         r.flag("عرض گذر کمتر از 6 متر: خارج از جداول؛ تصمیم کمیسیون لازم است (P8).")
         return None
+    # First test the lot against the TBL-17 thresholds (min lot area and min street width).
+    area_ok = z.min_lot is None or s >= z.min_lot
+    street_ok = z.min_street is None or w >= z.min_street
+    if area_ok and street_ok:
+        r.log("TBL-17", f"مساحت {s:g} ≥ {z.min_lot or 0:g} و عرض گذر {w:g} ≥ {z.min_street or 0:g}: "
+                        f"ضابطه پایه {z.code} — تراکم {z.far}٪، {z.floors or 'نامحدود'} طبقه، سطح اشغال {z.coverage}٪.")
+        return z.code, z.far, z.floors, z.coverage, f"TBL-17 {z.code}"
+    short = []
+    if not area_ok:
+        short.append(f"مساحت {s:g} < {z.min_lot:g}")
+    if not street_ok:
+        short.append(f"عرض گذر {w:g} < {z.min_street:g}")
+    r.log("3-1-2 / TBL-17", "حدنصاب جدول 17 احراز نشد (" + "، ".join(short) + ").")
+
     if z.code in TABLE_18:
         rows = [row for row in TABLE_18[z.code] if s >= row[0]]
         if not rows:
@@ -390,8 +404,7 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
         return None
     far, fl, cov = z.far, z.floors, z.coverage
     label = f"TBL-17 {z.code}"
-    r.log("TBL-17", f"{z.code}: تراکم {far}٪، {fl or 'نامحدود'} طبقه، سطح اشغال {cov}٪.")
-    if z.min_street is not None and w < z.min_street:
+    if not street_ok:
         t16 = floors_by_street(w)
         new_fl = min(fl, t16)
         new_far = min(far, new_fl * cov)
