@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import Parcel, Policy, compute, counted_area, garden_residential, storage_limit
+from density import MSG_AREA_BELOW_70, MSG_STREET_BELOW_6, Parcel, Policy, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -34,12 +34,18 @@ def test_r111_tiny_lot_out_of_table():
 
 
 def test_street_below_6m():
-    assert compute(Parcel("R121", 300, 5)).status == "not_covered"
+    r = compute(Parcel("R121", 300, 5))
+    assert r.status == "not_covered" and r.messages == [MSG_STREET_BELOW_6]
 
 
-def test_narrow_street_without_table18_not_covered():
-    r = compute(Parcel("R241", 900, 20))          # R241 needs 24 m; TBL-18 has no rows, TBL-16 not used
-    assert r.status == "not_covered"
+def test_narrow_street_without_table18_a3():
+    r = compute(Parcel("R241", 900, 20))          # R241 needs 24 m; no TBL-18 rows -> A3 with TBL-16
+    assert (r.floors, r.far_pct) == (8, 280)      # 8 floors x 35% coverage
+
+
+def test_area_below_70_message():
+    r = compute(Parcel("R131", 60, 12))
+    assert r.status == "not_covered" and MSG_AREA_BELOW_70 in r.messages
 
 
 def test_widening_under_10pct():

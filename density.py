@@ -94,10 +94,26 @@ TABLE_18: dict[str, list[tuple]] = {
 HEIGHT_BY_FLOORS = {2: 11.00, 3: 14.20, 4: 17.40, 5: 21.60, 6: 23.80}
 OPEN_BY_FLOORS = {2: 30, 3: 25, 4: 20, 5: 20, 6: 20}
 
+# TBL-16: street width -> max residential floors. Used only for inference A3
+# (narrow street in a zone without TBL-18 rows); it never caps incentive floors.
+TABLE_16 = [(20, 8), (16, 6), (12, 5), (10, 4), (8, 3), (6, 2)]
+
+MIN_STREET = 6           # below this, the street's widening must be settled first
+MIN_BUILDABLE_AREA = 70  # below this, no construction (smallest TBL-18 row)
+MSG_STREET_BELOW_6 = "ابتدا می‌بایست وضعیت تعریض گذر توسط واحد توسعه معابر تعیین تکلیف گردد."
+MSG_AREA_BELOW_70 = "مجاز به ساخت و ساز نیست و توصیه می‌شود با مجاورین تجمیع گردد."
+
 R1_LADDER = ["R111", "R121", "R122", "R131", "R132"]   # 2-11-12 class order
 MIN_UNIT_AREA = 50                                      # 3-1-6
 NO_BASEMENT_HEIGHT_CUT = 1.5                            # TBL-17 footnote
 PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
+
+
+def floors_by_street(width: float) -> Optional[int]:
+    for w_min, fl in TABLE_16:
+        if width >= w_min:
+            return fl
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -162,6 +178,7 @@ class Result:
     max_units: Optional[int] = None
     trace: list = field(default_factory=list)    # (rule id, text)
     flags: list = field(default_factory=list)    # warnings needing human judgment
+    messages: list = field(default_factory=list) # notices shown to the applicant (e.g. street < 6 m)
 
     def log(self, rule: str, text: str):
         self.trace.append((rule, text))
@@ -326,6 +343,15 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
 
 def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
     """Return (zone_code, far, floors, coverage, label) or None."""
+    # Hard stops before any table: street under 6 m, lot under 70 m².
+    if w < MIN_STREET:
+        r.log("3-1-2", f"عرض گذر {w:g} متر کمتر از {MIN_STREET} متر است.")
+        r.messages.append(MSG_STREET_BELOW_6)
+    if s < MIN_BUILDABLE_AREA:
+        r.log("3-1-3", f"مساحت {s:g} کمتر از {MIN_BUILDABLE_AREA} مترمربع است.")
+        r.messages.append(MSG_AREA_BELOW_70)
+    if r.messages:
+        return None
     # First test the lot against the TBL-17 thresholds (min lot area and min street width).
     area_ok = z.min_lot is None or s >= z.min_lot
     street_ok = z.min_street is None or w >= z.min_street
@@ -342,10 +368,6 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
 
     if z.code in TABLE_18:
         rows = [row for row in TABLE_18[z.code] if s >= row[0]]
-        if not rows:
-            r.log("3-1-3", f"مساحت {s:g} کمتر از کوچک‌ترین ردیف جدول 18 (70 مترمربع) است.")
-            r.flag("قطعه کوچک‌تر از حد جدول 18؛ ضابطه‌ای در طرح نیست.")
-            return None
         by_area = max(rows, key=lambda x: x[0])
         ok = [row for row in rows if w >= row[3]]
         if not ok:
@@ -363,10 +385,15 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
         r.log("3-1-3", f"مساحت {s:g} کمتر از حداقل قطعه {z.code} ({z.min_lot:g}) است و جدول کاهش ندارد.")
         r.flag("ضابطه کاهش برای این زیرپهنه در طرح نیامده؛ تصمیم کمیسیون لازم است.")
         return None
-    # only the street is short, and TBL-18 has no rows for this zone
-    r.log("3-1-2", f"عرض گذر {w:g} کمتر از حداقل عرض معبر {z.code} ({z.min_street:g}) است و جدول 18 ردیفی برای آن ندارد.")
-    r.flag("ضابطه گذر باریک برای این زیرپهنه در جداول 17 و 18 نیامده؛ تصمیم کمیسیون لازم است.")
-    return None
+    # only the street is short, and TBL-18 has no rows for this zone: inference A3
+    far, fl, cov = z.far, z.floors, z.coverage
+    t16 = floors_by_street(w)
+    new_fl = t16 if fl is None else min(fl, t16)
+    new_far = min(far, new_fl * cov)
+    r.log("3-1-2 / 3-1-4", f"عرض گذر {w:g} < {z.min_street:g}: طبقات {new_fl} (جدول 16)، تراکم {new_far:g}٪ "
+                           f"(= طبقات × سطح اشغال).")
+    r.flag("کاهش تراکم بر اساس «طبقات × سطح اشغال» استنتاج است، نه متن صریح (A3).")
+    return z.code, new_far, new_fl, cov, f"TBL-17 {z.code} (کاهش‌یافته با عرض گذر)"
 
 
 def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current):
@@ -507,7 +534,10 @@ def report(r: Result) -> str:
            f"طبقات: {f(r.floors)}   با کاهش سطح اشغال: {f(r.floors_if_coverage_reduced)}   "
            f"ارتفاع: {f(r.max_height, ' m')} (+0.8 تا 1 متر جان‌پناه)",
            f"فضای باز/واحد: {f(r.open_per_unit)}   فضای باز: {f(r.open_area)} m²   سقف واحد: {f(r.max_units)}",
-           "", "مسیر محاسبه:"]
+           ""]
+    if r.messages:
+        out += ["پیام:"] + [f"  ● {x}" for x in r.messages] + [""]
+    out += ["مسیر محاسبه:"]
     out += [f"  [{rule}] {t}" for rule, t in r.trace]
     if r.flags:
         out += ["", "نیازمند بررسی کارشناس:"] + [f"  ⚠ {x}" for x in r.flags]
