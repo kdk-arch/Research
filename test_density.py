@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_AREA_BELOW_70, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
+from density import MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -89,6 +89,20 @@ def test_widening_row_uses_deed_area():
     assert r.applied_rule == "TBL-17 R131" and r.far_pct == 260
     assert r.far_area == 936 and r.coverage_area == 176   # 260% of deed, 55% of remainder
     assert r.floors == 6                                  # 5 + 1 (2-9-24 ب): 5 x 176 = 880 < 936
+
+
+def test_widening_top_floor_and_units_offer():
+    r = compute(Parcel("R221", 275, 10, widening_area=35))   # 12.7% widening
+    assert (r.far_area, r.coverage_area, r.floors) == (550, 132, 5)
+    assert r.top_floor_area == 22                              # 550 - 4 x 132
+    assert r.max_units == 4 and r.units_offer == (5, 115)      # 240 - 5 x 25 = 115; 5 x 115 >= 550
+    assert MSG_UNITS_BELOW_FLOORS in r.messages
+
+
+def test_reduce_coverage_for_units():
+    r = compute(Parcel("R221", 275, 10, widening_area=35, reduce_coverage_for_units=True))
+    assert (r.coverage_area, r.max_units, r.floors) == (115, 5, 5)
+    assert r.top_floor_area == 90 and r.far_area_realizable == 550
 
 
 def test_widening_shortfall_message():

@@ -103,6 +103,10 @@ MIN_BUILDABLE_AREA = 70  # below this, no construction (smallest TBL-18 row)
 MSG_STREET_BELOW_6 = "ابتدا می‌بایست وضعیت تعریض گذر توسط واحد توسعه معابر تعیین تکلیف گردد."
 MSG_AREA_BELOW_70 = "مجاز به ساخت و ساز نیست و توصیه می‌شود با مجاورین تجمیع گردد."
 QUESTION_3_1_7 = "آیا مایل به استفاده از شرایط بند 3-1-7 هستید؟"
+MSG_UNITS_BELOW_FLOORS = ("با توجه به اینکه تعداد واحد مجاز از تعداد طبقه مجاز کمتر است پیشنهاد می‌گردد "
+                          "دو طبقه آخر بصورت دوبلکس طراحی گردد و یا با کاهش سطح اشغال سرانه فضای باز "
+                          "برای واحد بیشتر تامین گردد.")
+QUESTION_REDUCE_COVERAGE = "آیا سطح اشغال کمتر گردد؟"
 MSG_WIDENING_SHORTFALL = ("ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد "
                           "و برای جبران خسارت به واحد املاک مراجعه گردد.")
 
@@ -139,6 +143,7 @@ class Parcel:
     desired_units: Optional[int] = None
     ramp_open_area: float = 0.0          # رمپ در فضای باز (3-1-33 تبصره 2)
     use_3_1_7: bool = False              # مالک از 3-1-7 استفاده می‌کند: +1 طبقه با کاهش سطح اشغال
+    reduce_coverage_for_units: bool = False  # 3-1-5: سطح اشغال کم شود تا فضای باز واحد بیشتری تأمین شود
     deed_matches_site: bool = True       # 2-9-23
 
 
@@ -157,6 +162,8 @@ class Result:
     basement_coverage_area: Optional[float] = None
     floors: Optional[int] = None
     floors_if_coverage_reduced: Optional[int] = None   # 3-1-7
+    top_floor_area: Optional[float] = None      # 2-9-24 ب: زیربنای طبقه آخر (باقیمانده تراکم)
+    units_offer: Optional[tuple] = None         # (واحد، سطح اشغال) اگر کاهش سطح اشغال واحد بیشتری بدهد
     max_height: Optional[float] = None
     open_per_unit: Optional[float] = None
     open_area: Optional[float] = None
@@ -302,31 +309,73 @@ def compute(p: Parcel) -> Result:
     # Step 8 — areas, basement, open space, units
     r.far_pct = far
     r.far_area = far_area = round(far / 100 * a_den, 2)
-    r.coverage_pct, r.coverage_area = cov, coverage_area
     r.floors, r.max_height = floors, h
-    r.far_area_realizable = min(far_area, floors * coverage_area)
-    if r.far_area_realizable < far_area - 1e-6:
-        r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
-               f"{coverage_area:.1f} قابل تحقق نیست.")
-    b_pct = table_cov + 10   # P6 (decided): coverage + 10 percentage points, e.g. 60 -> 70
-    r.basement_coverage_area = b_pct / 100 * a_cov
-    r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
 
     op = SUBZONES[zone_used].open_per_unit
     if op is None or base_floors != SUBZONES[zone_used].floors:
         op = OPEN_BY_FLOORS.get(base_floors, op)
         r.flag("حداقل فضای باز برای این ردیف/طبقات در جدول نیامده؛ مقدار پهنه R1 هم‌طبقه به کار رفت (A6).")
     r.open_per_unit = op
-    r.open_area = round(a_cov - coverage_area - p.ramp_open_area, 2)
-    units_open = math.floor(r.open_area / op) if op else None
-    units_size = math.floor(r.far_area_realizable / MIN_UNIT_AREA)
-    r.max_units = min(u for u in (units_open, units_size) if u is not None)
+
+    def units_for(cov_area):
+        open_area = round(a_cov - cov_area - p.ramp_open_area, 2)
+        realizable = min(far_area, floors * cov_area)
+        u_open = math.floor(open_area / op) if op else None
+        u_size = math.floor(realizable / MIN_UNIT_AREA)
+        return open_area, realizable, u_open, u_size, min(u for u in (u_open, u_size) if u is not None)
+
+    # 3-1-5: the largest unit count up to the floor count that a lower coverage still allows
+    # without losing FAR (coverage × floors ≥ FAR area); otherwise one more unit at some FAR loss.
+    units_now = units_for(coverage_area)[4]
+    offer = None
+    if op and units_now < floors:
+        for n in range(floors, units_now, -1):
+            c = round(a_cov - p.ramp_open_area - n * op, 2)
+            if c > 0 and c * floors >= far_area - 1e-6 and units_for(c)[4] >= n:
+                offer = (n, c)
+                break
+        if offer is None:
+            c = round(a_cov - p.ramp_open_area - (units_now + 1) * op, 2)
+            if c > 0 and units_for(c)[4] >= units_now + 1:
+                offer = (units_now + 1, c)
+    if p.reduce_coverage_for_units and offer:
+        n, c = offer
+        r.log("3-1-5", f"به انتخاب مالک: سطح اشغال از {coverage_area:g} به {c:g} مترمربع کاهش یافت تا فضای باز "
+                       f"{n} واحد ({n}×{op:g}) تأمین شود.")
+        coverage_area = c
+        cov = round(c / a_cov * 100, 2)
+    elif offer:
+        r.units_offer = offer
+
+    r.coverage_pct, r.coverage_area = cov, coverage_area
+    r.far_area_realizable = min(far_area, floors * coverage_area)
+    if r.far_area_realizable < far_area - 1e-6:
+        r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
+               f"{coverage_area:.1f} قابل تحقق نیست.")
+    if extra_widening_floor:
+        # 2-9-24 ب: the extra floor only carries what is left of the FAR, so it is smaller than the floors below
+        below = floors - 1
+        r.top_floor_area = round(max(0.0, min(coverage_area, far_area - below * coverage_area)), 2)
+        r.log("2-9-24 ب", f"زیربنای طبقه آخر = {far_area:g} − {below}×{coverage_area:g} = {r.top_floor_area:g} مترمربع "
+                          f"(طبقات پایین‌تر هر کدام {coverage_area:g}).")
+    b_pct = table_cov + 10   # P6 (decided): coverage + 10 percentage points, e.g. 60 -> 70
+    r.basement_coverage_area = b_pct / 100 * a_cov
+    r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
+
+    r.open_area, _, units_open, units_size, r.max_units = units_for(coverage_area)
     r.log("3-1-5 / 3-1-6", f"سقف واحد: فضای باز {r.open_area:.1f}÷{op} = {units_open}، "
                            f"حداقل 50 مترمربع = {units_size} ← {r.max_units} واحد.")
     if p.desired_units and p.desired_units > r.max_units:
         r.flag(f"{p.desired_units} واحد درخواستی بیش از سقف {r.max_units} است؛ طبق 3-1-5 تعداد واحد یا تراکم کاهش یابد.")
     if not p.parking_ok:
         r.flag("3-1-2: استفاده از این تراکم منوط به تأمین پارکینگ (حداقل یک واحد به‌ازای هر واحد مسکونی) است.")
+    if r.max_units < floors:
+        r.messages.append(MSG_UNITS_BELOW_FLOORS)
+        if r.units_offer:
+            n, c = r.units_offer
+            loss = far_area - min(far_area, floors * c)
+            r.log("3-1-5", f"با کاهش سطح اشغال به {c:g} مترمربع، تا {n} واحد مجاز است"
+                           + ("؛ تراکم کامل قابل تحقق می‌ماند." if loss < 1e-6 else f"؛ {loss:g} مترمربع از تراکم کم می‌شود."))
     if z.family == "R1":
         r.log("3-1-33", "اگر پارکینگ در زیرزمین تأمین شود، مازاد پیلوت تا سطح اشغال همکف می‌تواند مسکونی شود.")
     r.log("3-1-8", "تعداد طبقات از اولین طبقه مسکونی روی زیرزمین یا پیلوت شمرده می‌شود.")
@@ -530,8 +579,11 @@ def report(r: Result) -> str:
            f"سطح اشغال: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   زیرزمین: {f(r.basement_coverage_area)} m²",
            f"طبقات: {f(r.floors)}   با کاهش سطح اشغال: {f(r.floors_if_coverage_reduced)}   "
            f"ارتفاع: {f(r.max_height, ' m')} (+0.8 تا 1 متر جان‌پناه)",
-           f"فضای باز/واحد: {f(r.open_per_unit)}   فضای باز: {f(r.open_area)} m²   سقف واحد: {f(r.max_units)}",
-           ""]
+           f"فضای باز/واحد: {f(r.open_per_unit)}   فضای باز: {f(r.open_area)} m²   سقف واحد: {f(r.max_units)}"]
+    if r.top_floor_area is not None:
+        out.insert(5, f"زیربنای طبقه آخر (2-9-24 ب): {f(r.top_floor_area)} m²   "
+                      f"طبقات پایین‌تر: هر کدام {f(r.coverage_area)} m²")
+    out.append("")
     if r.messages:
         out += ["پیام:"] + [f"  ● {x}" for x in r.messages] + [""]
     out += ["مسیر محاسبه:"]
@@ -554,6 +606,8 @@ def main():
     ap.add_argument("--worn", type=int, metavar="N", help="بافت فرسوده با N قطعه تجمیعی")
     ap.add_argument("--units", type=int)
     ap.add_argument("--use-3-1-7", action="store_true", help="استفاده از 3-1-7 بدون پرسش")
+    ap.add_argument("--reduce-coverage", action="store_true",
+                    help="کاهش سطح اشغال برای تأمین فضای باز واحد بیشتر (3-1-5)، بدون پرسش")
     argv = sys.argv[1:]
     if not argv:
         # Started with no arguments (e.g. VS Code "Run Python File"): ask for the required ones.
@@ -565,19 +619,28 @@ def main():
     a = ap.parse_args(argv)
     p = Parcel(a.zone, a.area, a.width, a.widening, not a.no_basement, not a.no_parking,
                a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units,
-               use_3_1_7=a.use_3_1_7)
+               use_3_1_7=a.use_3_1_7, reduce_coverage_for_units=a.reduce_coverage)
     r = compute(p)
     print(report(r))
-    # After the plot's rules are announced, offer 3-1-7 (R1 only) and recompute on "yes".
-    if r.status == "ok" and r.floors_if_coverage_reduced and not p.use_3_1_7:
+
+    def ask(question):
         try:
-            answer = input("\n" + QUESTION_3_1_7 + " (بله/خیر): ").strip().lower()
+            return input("\n" + question + " (بله/خیر): ").strip().lower() in ("بله", "آره", "ب", "y", "yes", "1")
         except EOFError:
-            return
-        if answer in ("بله", "آره", "ب", "y", "yes", "1"):
-            p.use_3_1_7 = True
-            print("\n— محاسبه مجدد با بند 3-1-7 —\n")
-            print(report(compute(p)))
+            return False
+
+    # After the plot's rules are announced, offer 3-1-7 (R1 only) and recompute on "yes".
+    if r.status == "ok" and r.floors_if_coverage_reduced and not p.use_3_1_7 and ask(QUESTION_3_1_7):
+        p.use_3_1_7 = True
+        r = compute(p)
+        print("\n— محاسبه مجدد با بند 3-1-7 —\n")
+        print(report(r))
+    # Fewer units than floors: suggest a duplex top or a lower coverage, and recompute on "yes".
+    if (r.status == "ok" and r.units_offer and not p.reduce_coverage_for_units
+            and ask(QUESTION_REDUCE_COVERAGE)):
+        p.reduce_coverage_for_units = True
+        print("\n— محاسبه مجدد با کاهش سطح اشغال (3-1-5) —\n")
+        print(report(compute(p)))
 
 
 if __name__ == "__main__":
