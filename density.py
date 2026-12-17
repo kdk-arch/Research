@@ -146,7 +146,6 @@ class Parcel:
     deed_area: float                     # مساحت سند (اصلاح‌شده طبق 2-9-23)
     street_width: float                  # عرض گذر پیشنهادی طرح (m)؛ برای چندبر: عریض‌ترین
     widening_area: float = 0.0           # مساحتی از پلاک که در طرح تعریض (مورد مسیر) است
-    mosha_area_after_setbacks: Optional[float] = None  # 2-9-22: زمین مشاعی پس از آخرین عقب‌نشینی
     has_basement: bool = True
     parking_ok: bool = True              # 3-1-2 + 3-1-6
     in_garden_protection: bool = False   # محدوده استحفاظی باغات (استثنای 2-11-12)
@@ -213,14 +212,11 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
         r.log("TBL-17", z.notes[0])
         return r
 
-    # Step 2 — area bases (2-9-23, 2-9-22, 2-9-24)
+    # Step 2 — area bases (2-9-23, 2-9-24); shared (مشاعی) land is out of scope, so 2-9-22 is not applied
     if not p.deed_matches_site:
         r.flag("2-9-23: مساحت سند با وضع موجود مغایرت دارد؛ پیش از صدور پروانه سند اصلاح شود.")
     a_den = a_cov = p.deed_area
     widening_case = None
-    if p.mosha_area_after_setbacks is not None:
-        a_cov = p.mosha_area_after_setbacks
-        r.log("2-9-22", f"زمین مشاعی: مبنای سطح اشغال = مساحت پس از آخرین عقب‌نشینی = {a_cov:g}")
     if p.widening_area > 0:
         share = p.widening_area / p.deed_area
         widening_case = "b" if share > 0.10 or (share == 0.10 and pol.widening_exactly_10 == "b") else "a"
@@ -562,7 +558,6 @@ def main():
     ap.add_argument("area", type=float, help="مساحت سند")
     ap.add_argument("width", type=float, help="عرض گذر پیشنهادی")
     ap.add_argument("--widening", type=float, default=0, help="مساحت مورد تعریض")
-    ap.add_argument("--mosha", type=float, help="مساحت پس از آخرین عقب‌نشینی (زمین مشاعی)")
     ap.add_argument("--no-basement", action="store_true")
     ap.add_argument("--no-parking", action="store_true")
     ap.add_argument("--garden-protection", action="store_true")
@@ -578,7 +573,7 @@ def main():
                 input("width (عرض گذر, m): ").strip()]
         argv += input("extra options (optional, e.g. --widening 40): ").split()
     a = ap.parse_args(argv)
-    p = Parcel(a.zone, a.area, a.width, a.widening, a.mosha, not a.no_basement, not a.no_parking,
+    p = Parcel(a.zone, a.area, a.width, a.widening, not a.no_basement, not a.no_parking,
                a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units)
     print(report(compute(p)))
 
