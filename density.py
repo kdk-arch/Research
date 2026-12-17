@@ -116,6 +116,16 @@ NO_BASEMENT_HEIGHT_CUT = 1.5                            # TBL-17 footnote
 PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
 
 
+def pct(x: float) -> str:
+    """Percent with at most one decimal, no trailing .0 (55 -> "55٪", 47.92 -> "47.9٪")."""
+    return f"{round(x, 1):g}٪"
+
+
+def cov_text(area: float, base: float) -> str:
+    """A coverage area together with its percent of the coverage base, as the tables state it."""
+    return f"{area:g} مترمربع ({pct(area / base * 100)})"
+
+
 def floors_by_street(width: float) -> Optional[int]:
     for w_min, fl in TABLE_16:
         if width >= w_min:
@@ -160,9 +170,11 @@ class Result:
     coverage_pct: Optional[float] = None
     coverage_area: Optional[float] = None
     basement_coverage_area: Optional[float] = None
+    basement_coverage_pct: Optional[float] = None
     floors: Optional[int] = None
     floors_if_coverage_reduced: Optional[int] = None   # 3-1-7
     top_floor_area: Optional[float] = None      # 2-9-24 ب: زیربنای طبقه آخر (باقیمانده تراکم)
+    top_floor_pct: Optional[float] = None       # همان، به درصد مبنای سطح اشغال
     units_offer: Optional[tuple] = None         # (واحد، سطح اشغال) اگر کاهش سطح اشغال واحد بیشتری بدهد
     max_height: Optional[float] = None
     open_per_unit: Optional[float] = None
@@ -273,7 +285,7 @@ def compute(p: Parcel) -> Result:
         extra_widening_floor = 1
         r.log("2-9-24 ب", "یک طبقه اضافه برای رسیدن به تراکم نهایی (با رعایت حقوق مجاورین).")
         if coverage_area * (floors + 1) < far_area - 1e-6:
-            r.log("2-9-24 ب", f"با {floors + 1} طبقه × سطح اشغال {coverage_area:g} هنوز به زیربنای تراکم "
+            r.log("2-9-24 ب", f"با {floors + 1} طبقه × سطح اشغال {cov_text(coverage_area, a_cov)} هنوز به زیربنای تراکم "
                               f"{far_area:g} (بر اساس مساحت سند) نمی‌رسد.")
             r.messages.append(MSG_WIDENING_SHORTFALL)
     floors += extra_widening_floor
@@ -283,8 +295,8 @@ def compute(p: Parcel) -> Result:
         if p.use_3_1_7:
             floors += 1
             new_cov_area = min(coverage_area, round(far_area / floors, 2))
-            r.log("3-1-7", f"به انتخاب مالک: {floors} طبقه؛ سطح اشغال از {coverage_area:g} به {new_cov_area:g} "
-                           f"مترمربع کاهش یافت تا زیربنا از سقف تراکم {far_area:g} بیشتر نشود.")
+            r.log("3-1-7", f"به انتخاب مالک: {floors} طبقه؛ سطح اشغال از {cov_text(coverage_area, a_cov)} "
+                           f"به {cov_text(new_cov_area, a_cov)} کاهش یافت تا زیربنا از سقف تراکم {far_area:g} بیشتر نشود.")
             coverage_area = new_cov_area
             cov = round(coverage_area / a_cov * 100, 2)
         else:
@@ -340,7 +352,7 @@ def compute(p: Parcel) -> Result:
                 offer = (units_now + 1, c)
     if p.reduce_coverage_for_units and offer:
         n, c = offer
-        r.log("3-1-5", f"به انتخاب مالک: سطح اشغال از {coverage_area:g} به {c:g} مترمربع کاهش یافت تا فضای باز "
+        r.log("3-1-5", f"به انتخاب مالک: سطح اشغال از {cov_text(coverage_area, a_cov)} به {cov_text(c, a_cov)} کاهش یافت تا فضای باز "
                        f"{n} واحد ({n}×{op:g}) تأمین شود.")
         coverage_area = c
         cov = round(c / a_cov * 100, 2)
@@ -356,10 +368,12 @@ def compute(p: Parcel) -> Result:
         # 2-9-24 ب: the extra floor only carries what is left of the FAR, so it is smaller than the floors below
         below = floors - 1
         r.top_floor_area = round(max(0.0, min(coverage_area, far_area - below * coverage_area)), 2)
-        r.log("2-9-24 ب", f"زیربنای طبقه آخر = {far_area:g} − {below}×{coverage_area:g} = {r.top_floor_area:g} مترمربع "
-                          f"(طبقات پایین‌تر هر کدام {coverage_area:g}).")
+        r.top_floor_pct = round(r.top_floor_area / a_cov * 100, 2)
+        r.log("2-9-24 ب", f"زیربنای طبقه آخر = {far_area:g} − {below}×{coverage_area:g} = {cov_text(r.top_floor_area, a_cov)}؛ "
+                          f"طبقات پایین‌تر هر کدام {cov_text(coverage_area, a_cov)}.")
     b_pct = table_cov + 10   # P6 (decided): coverage + 10 percentage points, e.g. 60 -> 70
     r.basement_coverage_area = b_pct / 100 * a_cov
+    r.basement_coverage_pct = b_pct
     r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
 
     r.open_area, _, units_open, units_size, r.max_units = units_for(coverage_area)
@@ -374,7 +388,7 @@ def compute(p: Parcel) -> Result:
         if r.units_offer:
             n, c = r.units_offer
             loss = far_area - min(far_area, floors * c)
-            r.log("3-1-5", f"با کاهش سطح اشغال به {c:g} مترمربع، تا {n} واحد مجاز است"
+            r.log("3-1-5", f"با کاهش سطح اشغال به {cov_text(c, a_cov)}، تا {n} واحد مجاز است"
                            + ("؛ تراکم کامل قابل تحقق می‌ماند." if loss < 1e-6 else f"؛ {loss:g} مترمربع از تراکم کم می‌شود."))
     if z.family == "R1":
         r.log("3-1-33", "اگر پارکینگ در زیرزمین تأمین شود، مازاد پیلوت تا سطح اشغال همکف می‌تواند مسکونی شود.")
@@ -576,13 +590,14 @@ def report(r: Result) -> str:
     out = [f"زیرپهنه: {r.zone}   وضعیت: {r.status}   ضابطه اعمال‌شده: {r.applied_rule}",
            f"مبنای تراکم: {f(r.area_density_base)}   مبنای سطح اشغال: {f(r.area_coverage_base)}",
            f"تراکم: {f(r.far_pct, '٪')} = {f(r.far_area)} m²  (قابل تحقق: {f(r.far_area_realizable)} m²)",
-           f"سطح اشغال: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   زیرزمین: {f(r.basement_coverage_area)} m²",
+           f"سطح اشغال: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   "
+           f"زیرزمین: {f(r.basement_coverage_pct, '٪')} = {f(r.basement_coverage_area)} m²",
            f"طبقات: {f(r.floors)}   با کاهش سطح اشغال: {f(r.floors_if_coverage_reduced)}   "
            f"ارتفاع: {f(r.max_height, ' m')} (+0.8 تا 1 متر جان‌پناه)",
            f"فضای باز/واحد: {f(r.open_per_unit)}   فضای باز: {f(r.open_area)} m²   سقف واحد: {f(r.max_units)}"]
     if r.top_floor_area is not None:
-        out.insert(5, f"زیربنای طبقه آخر (2-9-24 ب): {f(r.top_floor_area)} m²   "
-                      f"طبقات پایین‌تر: هر کدام {f(r.coverage_area)} m²")
+        out.insert(5, f"زیربنای طبقه آخر (2-9-24 ب): {f(r.top_floor_pct, '٪')} = {f(r.top_floor_area)} m²   "
+                      f"طبقات پایین‌تر: هر کدام {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²")
     out.append("")
     if r.messages:
         out += ["پیام:"] + [f"  ● {x}" for x in r.messages] + [""]
