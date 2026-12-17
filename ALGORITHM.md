@@ -4,6 +4,7 @@
 
 **مبنا:** [density_residential.md](density_residential.md) (گردآوری بندهای تراکم مسکونی از ضوابط کمیسیون ماده پنج، چاپ 14-9-94)
 **پیاده‌سازی مرجع:** [density.py](density.py) · **مثال‌های حل‌شده:** [test_density.py](test_density.py)
+**ویرایش:** 1 (26 آذر 1405) · **سابقه ویرایش‌ها:** [REVISIONS.md](REVISIONS.md)
 
 ```
 python3 density.py R131 300 10 --widening 40     # زیرپهنه، مساحت سند، عرض گذر، مورد تعریض
