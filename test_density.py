@@ -53,6 +53,11 @@ def test_widening_under_10pct():
     assert r.area_coverage_base == 300 and r.far_area == 540
 
 
+def test_widening_exactly_10pct_is_case_a():
+    r = compute(Parcel("R121", 300, 8, widening_area=30))   # exactly 10%
+    assert r.area_coverage_base == 300 and r.far_area == 540 and not r.flags
+
+
 def test_widening_over_10pct():
     r = compute(Parcel("R131", 300, 10, widening_area=40))
     assert r.area_density_base == 300 and r.area_coverage_base == 260

@@ -126,8 +126,6 @@ def floors_by_street(width: float) -> Optional[int]:
 
 @dataclass
 class Policy:
-    # P2: widening share exactly 10% -> case "a" (<10%) or "b" (>10%)
-    widening_exactly_10: str = "a"
     # P5: 2-11-13 "ده درصد": "points" = +10 percentage points of FAR, "relative" = +10% of FAR
     worn_fabric_bonus_mode: str = "points"
     # P6: 3-1-10 basement "+10%": "points" = coverage+10 points, "relative" = coverage×1.10
@@ -222,15 +220,13 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     widening_case = None
     if p.widening_area > 0:
         share = p.widening_area / p.deed_area
-        widening_case = "b" if share > 0.10 or (share == 0.10 and pol.widening_exactly_10 == "b") else "a"
+        widening_case = "b" if share > 0.10 else "a"   # P2 (decided): exactly 10% is case "a"
         if widening_case == "a":
-            r.log("2-9-24 الف", f"سهم تعریض {share:.1%} (<10٪): سطح اشغال و تراکم بر اساس سند اولیه.")
+            r.log("2-9-24 الف", f"سهم تعریض {share:.1%} (≤10٪): سطح اشغال و تراکم بر اساس سند اولیه.")
         else:
             a_cov = min(a_cov, p.deed_area - p.widening_area)
             r.log("2-9-24 ب", f"سهم تعریض {share:.1%} (>10٪): سطح اشغال بر اساس باقیمانده "
                               f"({a_cov:g})، تراکم بر اساس سند ({a_den:g})؛ تا یک طبقه اضافه مجاز.")
-        if share == 0.10:
-            r.flag("سهم تعریض دقیقاً 10٪ است؛ متن فقط «کمتر» و «بیش از» را تعریف کرده (P2).")
     r.area_density_base, r.area_coverage_base = a_den, a_cov
     s = a_den   # P1 (decided): TBL-17 thresholds and TBL-18 rows always use the deed area
 
