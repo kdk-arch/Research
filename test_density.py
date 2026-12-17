@@ -63,6 +63,21 @@ def test_widening_over_10pct():
     assert MSG_WIDENING_SHORTFALL not in r.messages  # 5 x 143 = 715 >= 660
 
 
+def test_3_1_7_adds_floor_and_reduces_coverage():
+    base = compute(Parcel("R131", 400, 12))                    # 260% = 1040, 5 floors, 220 m² coverage
+    assert base.floors_if_coverage_reduced == 6
+    r = compute(Parcel("R131", 400, 12, use_3_1_7=True))
+    assert r.floors == 6 and r.coverage_area == 173.33         # 1040 / 6
+    assert r.far_area == 1040 and r.far_area_realizable <= 1040
+    assert r.open_area > base.open_area
+    assert r.basement_coverage_area == base.basement_coverage_area
+
+
+def test_3_1_7_not_for_r2():
+    r = compute(Parcel("R221", 300, 10, use_3_1_7=True))
+    assert r.floors == 4 and r.floors_if_coverage_reduced is None
+
+
 def test_widening_shortfall_message():
     r = compute(Parcel("R131", 300, 10, widening_area=150))   # 50% widening
     assert r.coverage_area == 82.5 and r.floors == 5              # 55% of 150; 4 + 1

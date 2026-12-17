@@ -102,6 +102,7 @@ MIN_STREET = 6           # below this, the street's widening must be settled fir
 MIN_BUILDABLE_AREA = 70  # below this, no construction (smallest TBL-18 row)
 MSG_STREET_BELOW_6 = "ابتدا می‌بایست وضعیت تعریض گذر توسط واحد توسعه معابر تعیین تکلیف گردد."
 MSG_AREA_BELOW_70 = "مجاز به ساخت و ساز نیست و توصیه می‌شود با مجاورین تجمیع گردد."
+QUESTION_3_1_7 = "آیا مایل به استفاده از شرایط بند 3-1-7 هستید؟"
 MSG_WIDENING_SHORTFALL = ("ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد "
                           "و برای جبران خسارت به واحد املاک مراجعه گردد.")
 
@@ -156,6 +157,7 @@ class Parcel:
     merged_parcels: int = 1              # تعداد قطعات تجمیع‌شده
     desired_units: Optional[int] = None
     ramp_open_area: float = 0.0          # رمپ در فضای باز (3-1-33 تبصره 2)
+    use_3_1_7: bool = False              # مالک از 3-1-7 استفاده می‌کند: +1 طبقه با کاهش سطح اشغال
     deed_matches_site: bool = True       # 2-9-23
 
 
@@ -293,11 +295,19 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
             r.messages.append(MSG_WIDENING_SHORTFALL)
     floors += extra_widening_floor
 
+    table_cov = cov   # coverage % before any 3-1-7 reduction (basement still uses this)
     if z.family == "R1":
-        alt = base_floors + 1
-        r.floors_if_coverage_reduced = alt + extra_widening_floor
-        r.log("3-1-7", f"در صورت کاهش سطح اشغال، تا {alt + extra_widening_floor} طبقه "
-                       f"(با همان سقف تراکم) مجاز است.")
+        if p.use_3_1_7:
+            floors += 1
+            new_cov_area = min(coverage_area, round(far_area / floors, 2))
+            r.log("3-1-7", f"به انتخاب مالک: {floors} طبقه؛ سطح اشغال از {coverage_area:g} به {new_cov_area:g} "
+                           f"مترمربع کاهش یافت تا زیربنا از سقف تراکم {far_area:g} بیشتر نشود.")
+            coverage_area = new_cov_area
+            cov = round(coverage_area / a_cov * 100, 2)
+        else:
+            r.floors_if_coverage_reduced = floors + 1
+            r.log("3-1-7", f"در صورت کاهش سطح اشغال، تا {floors + 1} طبقه "
+                           f"(با همان سقف تراکم) مجاز است.")
 
     # Step 7 — height
     h = SUBZONES[zone_used].max_height
@@ -322,7 +332,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     if r.far_area_realizable < far_area - 1e-6:
         r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
                f"{coverage_area:.1f} قابل تحقق نیست.")
-    b_pct = cov + 10 if pol.basement_extra_mode == "points" else cov * 1.10
+    b_pct = table_cov + 10 if pol.basement_extra_mode == "points" else table_cov * 1.10
     r.basement_coverage_area = b_pct / 100 * a_cov
     r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
 
@@ -562,6 +572,7 @@ def main():
     ap.add_argument("--heritage", action="store_true")
     ap.add_argument("--worn", type=int, metavar="N", help="بافت فرسوده با N قطعه تجمیعی")
     ap.add_argument("--units", type=int)
+    ap.add_argument("--use-3-1-7", action="store_true", help="استفاده از 3-1-7 بدون پرسش")
     argv = sys.argv[1:]
     if not argv:
         # Started with no arguments (e.g. VS Code "Run Python File"): ask for the required ones.
@@ -572,8 +583,20 @@ def main():
         argv += input("extra options (optional, e.g. --widening 40): ").split()
     a = ap.parse_args(argv)
     p = Parcel(a.zone, a.area, a.width, a.widening, not a.no_basement, not a.no_parking,
-               a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units)
-    print(report(compute(p)))
+               a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units,
+               use_3_1_7=a.use_3_1_7)
+    r = compute(p)
+    print(report(r))
+    # After the plot's rules are announced, offer 3-1-7 (R1 only) and recompute on "yes".
+    if r.status == "ok" and r.floors_if_coverage_reduced and not p.use_3_1_7:
+        try:
+            answer = input("\n" + QUESTION_3_1_7 + " (بله/خیر): ").strip().lower()
+        except EOFError:
+            return
+        if answer in ("بله", "آره", "ب", "y", "yes", "1"):
+            p.use_3_1_7 = True
+            print("\n— محاسبه مجدد با بند 3-1-7 —\n")
+            print(report(compute(p)))
 
 
 if __name__ == "__main__":
