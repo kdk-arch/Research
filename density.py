@@ -126,8 +126,6 @@ def floors_by_street(width: float) -> Optional[int]:
 
 @dataclass
 class Policy:
-    # P5: 2-11-13 "ده درصد": "points" = +10 percentage points of FAR, "relative" = +10% of FAR
-    worn_fabric_bonus_mode: str = "points"
     # P6: 3-1-10 basement "+10%": "points" = coverage+10 points, "relative" = coverage×1.10
     basement_extra_mode: str = "points"
     # P7: may 2-11-12 and 2-11-13 bonuses add up?
@@ -266,7 +264,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
             r.log("2-11-13", "مساحت تجمیعی کمتر از 210 متر است؛ تشویق تجمیع تعلق نمی‌گیرد.")
         else:
             extra = p.merged_parcels - 2
-            raw = 10 * extra if pol.worn_fabric_bonus_mode == "points" else far * 0.10 * extra
+            raw = 10 * extra   # P5 (decided): +10 percentage points of FAR per extra parcel
             bonus = min(raw, cov)
             far += bonus
             r.log("2-11-13", f"تجمیع {p.merged_parcels} قطعه در بافت فرسوده: +{bonus:g} واحد درصد تراکم "
