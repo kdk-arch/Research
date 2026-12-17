@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_AREA_BELOW_70, MSG_STREET_BELOW_6, Parcel, Policy, compute, counted_area, garden_residential, storage_limit
+from density import MSG_AREA_BELOW_70, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, Policy, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -60,6 +60,14 @@ def test_widening_over_10pct():
     assert r.coverage_area == 143                 # 55% of remainder
     assert r.floors == 5                          # 4 from TBL-18 row + 1 for widening (2-9-24 ب)
     assert r.far_area_realizable == 660
+    assert MSG_WIDENING_SHORTFALL not in r.messages  # 5 x 143 = 715 >= 660
+
+
+def test_widening_shortfall_message():
+    r = compute(Parcel("R131", 300, 10, widening_area=150))   # 50% widening
+    assert r.coverage_area == 82.5 and r.floors == 5              # 55% of 150; 4 + 1
+    assert r.far_area == 660 and r.far_area_realizable == 412.5   # 5 x 82.5 < 660
+    assert MSG_WIDENING_SHORTFALL in r.messages
 
 
 def test_incentive_one_class():

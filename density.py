@@ -102,6 +102,8 @@ MIN_STREET = 6           # below this, the street's widening must be settled fir
 MIN_BUILDABLE_AREA = 70  # below this, no construction (smallest TBL-18 row)
 MSG_STREET_BELOW_6 = "ابتدا می‌بایست وضعیت تعریض گذر توسط واحد توسعه معابر تعیین تکلیف گردد."
 MSG_AREA_BELOW_70 = "مجاز به ساخت و ساز نیست و توصیه می‌شود با مجاورین تجمیع گردد."
+MSG_WIDENING_SHORTFALL = ("ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد "
+                          "و برای جبران خسارت به واحد املاک مراجعه گردد.")
 
 R1_LADDER = ["R111", "R121", "R122", "R131", "R132"]   # 2-11-12 class order
 MIN_UNIT_AREA = 50                                      # 3-1-6
@@ -285,6 +287,10 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     if widening_case == "b" and coverage_area * floors < far_area:
         extra_widening_floor = 1
         r.log("2-9-24 ب", "یک طبقه اضافه برای رسیدن به تراکم نهایی (با رعایت حقوق مجاورین).")
+        if coverage_area * (floors + 1) < far_area - 1e-6:
+            r.log("2-9-24 ب", f"با {floors + 1} طبقه × سطح اشغال {coverage_area:g} هنوز به زیربنای تراکم "
+                              f"{far_area:g} (بر اساس مساحت سند) نمی‌رسد.")
+            r.messages.append(MSG_WIDENING_SHORTFALL)
     floors += extra_widening_floor
 
     if z.family == "R1":
