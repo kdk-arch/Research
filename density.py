@@ -126,8 +126,6 @@ def floors_by_street(width: float) -> Optional[int]:
 
 @dataclass
 class Policy:
-    # P1: area that picks the TBL-18 row when widening > 10%: "density" (deed) or "coverage" (net)
-    row_area_basis: str = "density"
     # P2: widening share exactly 10% -> case "a" (<10%) or "b" (>10%)
     widening_exactly_10: str = "a"
     # P5: 2-11-13 "ده درصد": "points" = +10 percentage points of FAR, "relative" = +10% of FAR
@@ -234,7 +232,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
         if share == 0.10:
             r.flag("سهم تعریض دقیقاً 10٪ است؛ متن فقط «کمتر» و «بیش از» را تعریف کرده (P2).")
     r.area_density_base, r.area_coverage_base = a_den, a_cov
-    s = a_den if pol.row_area_basis == "density" else a_cov
+    s = a_den   # P1 (decided): TBL-17 thresholds and TBL-18 rows always use the deed area
 
     # Step 3 — lots over one hectare in R1 (except R111): adaptation plan
     if z.family == "R1" and z.code != "R111" and p.deed_area > 10000:

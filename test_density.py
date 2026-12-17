@@ -78,6 +78,14 @@ def test_3_1_7_not_for_r2():
     assert r.floors == 4 and r.floors_if_coverage_reduced is None
 
 
+def test_widening_row_uses_deed_area():
+    # P1: deed 360 meets R131's 350 m² threshold even though the remainder is 320
+    r = compute(Parcel("R131", 360, 12, widening_area=40))
+    assert r.applied_rule == "TBL-17 R131" and r.far_pct == 260
+    assert r.far_area == 936 and r.coverage_area == 176   # 260% of deed, 55% of remainder
+    assert r.floors == 6                                  # 5 + 1 (2-9-24 ب): 5 x 176 = 880 < 936
+
+
 def test_widening_shortfall_message():
     r = compute(Parcel("R131", 300, 10, widening_area=150))   # 50% widening
     assert r.coverage_area == 82.5 and r.floors == 5              # 55% of 150; 4 + 1
