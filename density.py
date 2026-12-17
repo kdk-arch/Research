@@ -3,8 +3,8 @@
 Reference implementation of ALGORITHM.md.
 
 Every number below comes from density_residential.md (doc file, printed reading
-of slash-decimals applied: doc "20/14" -> 14.20). Every decision the text leaves
-open is a field of `Policy`, so the team can change it without touching the logic.
+of slash-decimals applied: doc "20/14" -> 14.20). The readings the planning expert
+decided (P1–P8, ALGORITHM.md §6) are built into the logic.
 
 Usage:
     python3 density.py R131 300 10 --widening 40
@@ -120,20 +120,7 @@ def floors_by_street(width: float) -> Optional[int]:
 
 
 # ---------------------------------------------------------------------------
-# 2. Policy: every open interpretation in one place (see ALGORITHM.md §6)
-# ---------------------------------------------------------------------------
-
-
-@dataclass
-class Policy:
-    # P6: 3-1-10 basement "+10%": "points" = coverage+10 points, "relative" = coverage×1.10
-    basement_extra_mode: str = "points"
-    # P7: may 2-11-12 and 2-11-13 bonuses add up?
-    stack_incentives: bool = False
-
-
-# ---------------------------------------------------------------------------
-# 3. Input / output
+# 2. Input / output
 # ---------------------------------------------------------------------------
 
 
@@ -186,11 +173,11 @@ class Result:
 
 
 # ---------------------------------------------------------------------------
-# 4. Algorithm
+# 3. Algorithm
 # ---------------------------------------------------------------------------
 
 
-def compute(p: Parcel, pol: Policy = Policy()) -> Result:
+def compute(p: Parcel) -> Result:
     if p.zone[:1] in ("S", "M"):
         r = Result("not_covered", p.zone)
         r.log("3-2-3 / 3-3", "پهنه فعالیت/مختلط: تراکم در فایل غیرمسکونی است؛ برای مسکونی سطح اشغال 60٪، "
@@ -241,7 +228,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
         r.flag("مجتمع مسکونی: ارائه طرح توجیهی الزامی است (جدول 17).")
 
     # Step 4 — TBL-17 thresholds first; TBL-18 only if area or street falls short (3-1-2, 3-1-3); TBL-16 is not used
-    row = _select_row(z, s, p.street_width, pol, r)
+    row = _select_row(z, s, p.street_width, r)
     if row is None:
         r.status = "not_covered"
         return r
@@ -250,17 +237,14 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
 
     # Step 5 — incentives
     bonus_floors_far = 0.0
-    incentive_used = False
     if z.family == "R1":
-        res = _incentive_large_lot(z, p, pol, r, current=(zone_used, far, floors, cov, label))
+        res = _incentive_large_lot(z, p, r, current=(zone_used, far, floors, cov, label))
         if res:
             zone_used, far, floors, cov, label, bonus_floors_far = res
             r.applied_rule = label
-            incentive_used = True
+    # P7 (decided): the 2-11-13 bonus adds to any 2-11-12 bonus
     if p.in_worn_fabric and p.merged_parcels > 2:
-        if incentive_used and not pol.stack_incentives:
-            r.flag("تشویق بافت فرسوده (2-11-13) با تشویق 2-11-12 جمع نشد (P7).")
-        elif p.deed_area < 210:
+        if p.deed_area < 210:
             r.log("2-11-13", "مساحت تجمیعی کمتر از 210 متر است؛ تشویق تجمیع تعلق نمی‌گیرد.")
         else:
             extra = p.merged_parcels - 2
@@ -324,7 +308,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     if r.far_area_realizable < far_area - 1e-6:
         r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
                f"{coverage_area:.1f} قابل تحقق نیست.")
-    b_pct = table_cov + 10 if pol.basement_extra_mode == "points" else table_cov * 1.10
+    b_pct = table_cov + 10   # P6 (decided): coverage + 10 percentage points, e.g. 60 -> 70
     r.basement_coverage_area = b_pct / 100 * a_cov
     r.log("3-1-10", f"زیرزمین برای پارکینگ تا {b_pct:g}٪ (با رمپ) = {r.basement_coverage_area:.1f} مترمربع.")
 
@@ -349,7 +333,7 @@ def compute(p: Parcel, pol: Policy = Policy()) -> Result:
     return r
 
 
-def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
+def _select_row(z: Subzone, s: float, w: float, r: Result):
     """Return (zone_code, far, floors, coverage, label) or None."""
     # Hard stops before any table: street under 6 m, lot under 70 m².
     if w < MIN_STREET:
@@ -404,7 +388,7 @@ def _select_row(z: Subzone, s: float, w: float, pol: Policy, r: Result):
     return z.code, new_far, new_fl, cov, f"TBL-17 {z.code} (کاهش‌یافته با عرض گذر)"
 
 
-def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current):
+def _incentive_large_lot(z: Subzone, p: Parcel, r: Result, current):
     """2-11-12: lots >= 3x / 5x min subdivision climb 1 / 2 classes, or get extra floors at the top."""
     if p.in_garden_protection:
         r.log("2-11-12", "در محدوده استحفاظی باغات، تشویق قطعات بزرگ اعمال نمی‌شود.")
@@ -444,7 +428,7 @@ def _incentive_large_lot(z: Subzone, p: Parcel, pol: Policy, r: Result, current)
 
 
 # ---------------------------------------------------------------------------
-# 5. Garden-residential (G21, 3-4-14-2)
+# 4. Garden-residential (G21, 3-4-14-2)
 # ---------------------------------------------------------------------------
 
 
@@ -475,7 +459,7 @@ def garden_residential(area: float, previously_subdivided: bool = False) -> Resu
 
 
 # ---------------------------------------------------------------------------
-# 6. Counted floor area of a design (checks a design against far_area)
+# 5. Counted floor area of a design (checks a design against far_area)
 # ---------------------------------------------------------------------------
 
 # space kind -> (fraction counted, rule)
@@ -529,7 +513,7 @@ def storage_limit(useful_area: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# 7. CLI
+# 6. CLI
 # ---------------------------------------------------------------------------
 
 

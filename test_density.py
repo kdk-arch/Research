@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_AREA_BELOW_70, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, Policy, compute, counted_area, garden_residential, storage_limit
+from density import MSG_AREA_BELOW_70, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -129,6 +129,17 @@ def test_status_quo():
 def test_worn_fabric_bonus():
     r = compute(Parcel("R121", 260, 8, in_worn_fabric=True, merged_parcels=4))
     assert r.far_pct == 200                       # 180 + 2×10
+
+
+def test_incentives_stack():
+    # P7: 2-11-12 (900 = 3 x 300 -> R122, 240%) plus 2-11-13 (4 parcels -> +20 points)
+    r = compute(Parcel("R121", 900, 10, in_worn_fabric=True, merged_parcels=4))
+    assert r.applied_rule.endswith("R122") and r.far_pct == 260
+
+
+def test_basement_coverage_plus_10_points():
+    r = compute(Parcel("R121", 300, 8))           # 60% + 10 = 70% of 300
+    assert r.basement_coverage_area == 210
 
 
 def test_units_by_open_space():
