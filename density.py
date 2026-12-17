@@ -242,7 +242,7 @@ def compute(p: Parcel) -> Result:
         if res:
             zone_used, far, floors, cov, label, bonus_floors_far = res
             r.applied_rule = label
-    # P7 (decided): the 2-11-13 bonus adds to any 2-11-12 bonus
+    # P7 (decided): never stacks with 2-11-12, which excludes merged lots
     if p.in_worn_fabric and p.merged_parcels > 2:
         if p.deed_area < 210:
             r.log("2-11-13", "مساحت تجمیعی کمتر از 210 متر است؛ تشویق تجمیع تعلق نمی‌گیرد.")
@@ -392,6 +392,11 @@ def _incentive_large_lot(z: Subzone, p: Parcel, r: Result, current):
     """2-11-12: lots >= 3x / 5x min subdivision climb 1 / 2 classes, or get extra floors at the top."""
     if p.in_garden_protection:
         r.log("2-11-12", "در محدوده استحفاظی باغات، تشویق قطعات بزرگ اعمال نمی‌شود.")
+        return None
+    if p.merged_parcels > 1:
+        # P7 (decided): 2-11-12 rewards NOT subdividing a large lot; a lot made by merging parcels is excluded
+        r.log("2-11-12", f"قطعه حاصل تجمیع {p.merged_parcels} پلاک است؛ تشویق 2-11-12 برای ممانعت از تفکیک است "
+                         "و شامل پلاک تجمیعی نمی‌شود.")
         return None
     if z.code not in R1_LADDER:
         return None

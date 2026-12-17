@@ -131,10 +131,10 @@ def test_worn_fabric_bonus():
     assert r.far_pct == 200                       # 180 + 2×10
 
 
-def test_incentives_stack():
-    # P7: 2-11-12 (900 = 3 x 300 -> R122, 240%) plus 2-11-13 (4 parcels -> +20 points)
+def test_merged_lot_gets_no_large_lot_incentive():
+    # P7: 2-11-12 is for not subdividing; a merged lot gets only 2-11-13 (180 + 2 x 10)
     r = compute(Parcel("R121", 900, 10, in_worn_fabric=True, merged_parcels=4))
-    assert r.applied_rule.endswith("R122") and r.far_pct == 260
+    assert r.applied_rule == "TBL-17 R121" and r.far_pct == 200
 
 
 def test_basement_coverage_plus_10_points():
