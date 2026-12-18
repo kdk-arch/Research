@@ -523,7 +523,8 @@ def _incentive_large_lot(z: Subzone, p: Parcel, r: Result, current):
         r.log("2-11-12", f"به دلیل عرض گذر یا «تا دو رده بالاتر»، فقط تا {target.code} ارتقا ممکن است.")
     r.log("2-11-12", f"مساحت {ratio:.1f} برابر حد نصاب تفکیک: ضابطه {target.code} "
                      f"(تراکم {target.far}٪، سطح اشغال {target.coverage}٪) اعمال شد.")
-    r.flag("در تشویق 2-11-12 طبقات/ارتفاع/فضای باز پهنه مقصد به کار رفت؛ متن فقط سطح اشغال و تراکم را نام برده (A5).")
+    # A5 (approved): the target zone's floors, height, open space per unit and street minimum all apply
+    r.log("2-11-12 / A5", f"طبقات، ارتفاع، فضای باز هر واحد و حداقل عرض گذر نیز از ضوابط {target.code} است.")
     if p.in_heritage_area:
         r.flag("2-11-12 تبصره: ضوابط ارتفاعی میراث فرهنگی ممکن است تشویق را محدود کند.")
     return target.code, target.far, target.floors, target.coverage, f"2-11-12 → {target.code}", 0.0
