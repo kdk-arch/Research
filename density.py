@@ -101,10 +101,22 @@ MIN_BUILDABLE_AREA = 70  # below this, no construction (smallest TBL-18 row)
 MSG_STREET_BELOW_6 = "ابتدا می‌بایست وضعیت تعریض گذر توسط واحد توسعه معابر تعیین تکلیف گردد."
 MSG_AREA_BELOW_70 = "مجاز به ساخت و ساز نیست و توصیه می‌شود با مجاورین تجمیع گردد."
 QUESTION_3_1_7 = "آیا مایل به استفاده از شرایط بند 3-1-7 هستید؟"
-MSG_UNITS_BELOW_FLOORS = ("با توجه به اینکه تعداد واحد مجاز از تعداد طبقه مجاز کمتر است پیشنهاد می‌گردد "
-                          "دو طبقه آخر بصورت دوبلکس طراحی گردد و یا با کاهش سطح اشغال سرانه فضای باز "
-                          "برای واحد بیشتر تامین گردد.")
-QUESTION_REDUCE_COVERAGE = "آیا سطح اشغال کمتر گردد؟"
+MSG_UNITS_BELOW_FLOORS = "با توجه به اینکه تعداد واحد مجاز از تعداد طبقه مجاز کمتر است پیشنهاد می‌گردد"
+PARKING_CONDITION = "در صورت تامین پارکینگ"
+QUESTION_REDUCE_COVERAGE = f"{PARKING_CONDITION}، آیا سطح اشغال کمتر گردد؟"
+_COUNT_WORDS = {1: "یک", 2: "دو", 3: "سه", 4: "چهار", 5: "پنج", 6: "شش", 7: "هفت", 8: "هشت",
+                9: "نه", 10: "ده", 12: "دوازده"}
+
+
+def duplex_message(floors: int, units: int) -> str:
+    """Floors minus units = duplex units needed; each duplex joins two floors into one unit."""
+    d = floors - units
+    if 2 * d <= floors:
+        part = (f"{_COUNT_WORDS.get(2 * d, 2 * d)} طبقه آخر بصورت دوبلکس" if d == 1 else
+                f"{_COUNT_WORDS.get(2 * d, 2 * d)} طبقه آخر بصورت {_COUNT_WORDS.get(d, d)} واحد دوبلکس")
+    else:
+        part = "طبقات بصورت واحدهای چندطبقه (دوبلکس یا تریپلکس)"
+    return f"{MSG_UNITS_BELOW_FLOORS} {part} طراحی گردد."
 MSG_WIDENING_SHORTFALL = ("ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد "
                           "و برای جبران خسارت به واحد املاک مراجعه گردد.")
 
@@ -424,12 +436,17 @@ def compute(p: Parcel) -> Result:
     if not p.parking_ok:
         r.flag("3-1-2: استفاده از این تراکم منوط به تأمین پارکینگ (حداقل یک واحد به‌ازای هر واحد مسکونی) است.")
     if r.max_units < floors:
-        r.messages.append(MSG_UNITS_BELOW_FLOORS)
+        r.messages.append(duplex_message(floors, r.max_units))
         if r.units_offer:
+            # 3-1-6: every unit needs a parking space, which on many such lots cannot be provided
             n, c = r.units_offer
-            loss = far_area - realizable(far_area, floors, c)
-            r.log("3-1-5", f"با کاهش سطح اشغال به {cov_text(c, a_cov)}، تا {n} واحد مجاز است"
-                           + ("؛ تراکم کامل قابل تحقق می‌ماند." if loss < 1e-6 else f"؛ {loss:g} مترمربع از تراکم کم می‌شود."))
+            now, after = r.far_area_realizable, realizable(far_area, floors, c)
+            tail = ("؛ زیربنای قابل ساخت تغییر نمی‌کند." if now - after < 0.1
+                    else f"؛ زیربنای قابل ساخت از {now:g} به {after:g} مترمربع کاهش می‌یابد.")
+            r.messages.append(f"{PARKING_CONDITION} ({n} واحد پارکینگ): با کاهش سطح اشغال به {cov_text(c, a_cov)}، "
+                              f"سرانه فضای باز برای {n} واحد تامین می‌گردد{tail}")
+            r.log("3-1-5 / 3-1-6", f"با کاهش سطح اشغال به {cov_text(c, a_cov)}، تا {n} واحد مجاز است، "
+                                   f"به شرط تامین {n} واحد پارکینگ{tail}")
     if z.family == "R1":
         r.log("3-1-33", "اگر پارکینگ در زیرزمین تأمین شود، مازاد پیلوت تا سطح اشغال همکف می‌تواند مسکونی شود.")
     r.log("3-1-8", "تعداد طبقات از اولین طبقه مسکونی روی زیرزمین یا پیلوت شمرده می‌شود.")

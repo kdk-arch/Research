@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
+from density import MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, PARKING_CONDITION, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -96,7 +96,14 @@ def test_widening_top_floor_and_units_offer():
     assert (r.far_area, r.coverage_area, r.floors) == (550, 132, 5)
     assert r.top_floor_area == 22                              # 550 - 4 x 132
     assert r.max_units == 4 and r.units_offer == (5, 115)      # 240 - 5 x 25 = 115; 5 x 115 >= 550
-    assert MSG_UNITS_BELOW_FLOORS in r.messages
+    assert MSG_UNITS_BELOW_FLOORS + " دو طبقه آخر بصورت دوبلکس طراحی گردد." in r.messages
+    assert any(m.startswith(PARKING_CONDITION) and "550" not in m for m in r.messages)   # no FAR change
+
+
+def test_two_duplexes_and_parking_condition_with_loss():
+    r = compute(Parcel("R131", 300, 10, widening_area=150))    # 5 floors, 3 units
+    assert MSG_UNITS_BELOW_FLOORS + " چهار طبقه آخر بصورت دو واحد دوبلکس طراحی گردد." in r.messages
+    assert any(m.startswith(PARKING_CONDITION + " (4 واحد پارکینگ)") and "از 412.5 به 350" in m for m in r.messages)
 
 
 def test_reduce_coverage_for_units():
