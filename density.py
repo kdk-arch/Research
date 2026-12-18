@@ -126,6 +126,12 @@ def cov_text(area: float, base: float) -> str:
     return f"{area:g} مترمربع ({pct(area / base * 100)})"
 
 
+def realizable(far_area: float, floors: int, coverage_area: float) -> float:
+    """FAR area buildable with this many floors × coverage; a shortfall under 0.1 m² is rounding, not a loss."""
+    built = floors * coverage_area
+    return far_area if far_area - built < 0.1 else round(built, 2)
+
+
 def floors_by_street(width: float) -> Optional[int]:
     for w_min, fl in TABLE_16:
         if width >= w_min:
@@ -331,10 +337,10 @@ def compute(p: Parcel) -> Result:
 
     def units_for(cov_area):
         open_area = round(a_cov - cov_area - p.ramp_open_area, 2)
-        realizable = min(far_area, floors * cov_area)
+        real = realizable(far_area, floors, cov_area)
         u_open = math.floor(open_area / op) if op else None
-        u_size = math.floor(realizable / MIN_UNIT_AREA)
-        return open_area, realizable, u_open, u_size, min(u for u in (u_open, u_size) if u is not None)
+        u_size = math.floor(real / MIN_UNIT_AREA)
+        return open_area, real, u_open, u_size, min(u for u in (u_open, u_size) if u is not None)
 
     # 3-1-5: the largest unit count up to the floor count that a lower coverage still allows
     # without losing FAR (coverage × floors ≥ FAR area); otherwise one more unit at some FAR loss.
@@ -360,7 +366,7 @@ def compute(p: Parcel) -> Result:
         r.units_offer = offer
 
     r.coverage_pct, r.coverage_area = cov, coverage_area
-    r.far_area_realizable = min(far_area, floors * coverage_area)
+    r.far_area_realizable = realizable(far_area, floors, coverage_area)
     if r.far_area_realizable < far_area - 1e-6:
         r.flag(f"{far_area - r.far_area_realizable:.1f} مترمربع از تراکم با {floors} طبقه × سطح اشغال "
                f"{coverage_area:.1f} قابل تحقق نیست.")
@@ -387,7 +393,7 @@ def compute(p: Parcel) -> Result:
         r.messages.append(MSG_UNITS_BELOW_FLOORS)
         if r.units_offer:
             n, c = r.units_offer
-            loss = far_area - min(far_area, floors * c)
+            loss = far_area - realizable(far_area, floors, c)
             r.log("3-1-5", f"با کاهش سطح اشغال به {cov_text(c, a_cov)}، تا {n} واحد مجاز است"
                            + ("؛ تراکم کامل قابل تحقق می‌ماند." if loss < 1e-6 else f"؛ {loss:g} مترمربع از تراکم کم می‌شود."))
     if z.family == "R1":
