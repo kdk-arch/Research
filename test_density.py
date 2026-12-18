@@ -134,8 +134,16 @@ def test_height_for_unlisted_floor_count():
 
 
 def test_height_from_any_zone_with_same_floors():
-    # A4: 8 floors (R241 on a 20 m street, via A3) -> R252 has 8 floors at 30.10
-    assert compute(Parcel("R241", 900, 20)).max_height == 30.1
+    # A4: 8 floors (R241 on a 20 m street, via A3). R252's 30.10 is a plan miscalculation, so it is
+    # not used; nearest correct listing is 9 floors (R241, 33.40) - 3.2 = 30.20
+    assert compute(Parcel("R241", 900, 20)).max_height == 30.2
+
+
+def test_height_own_approved_value_kept():
+    # R131 at its own 5 floors keeps the approved 21.60 (rule would give 20.60) ...
+    assert compute(Parcel("R131", 400, 12)).max_height == 21.6
+    # ... but R221 raised to 5 floors uses the rule: 17.40 + 3.2 = 20.60
+    assert compute(Parcel("R221", 275, 10, widening_area=35)).max_height == 20.6
 
 
 def test_garden_protection_blocks_incentive():

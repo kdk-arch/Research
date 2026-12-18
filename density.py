@@ -115,27 +115,35 @@ PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
 
 
 def _heights_by_floors() -> dict:
-    """Floor count -> height as TBL-17 gives it (R1, R2, R2 complexes; the indexed R1-121 is special)."""
+    """Floor count -> height from the TBL-17 zones whose height follows the plan's own rule
+    (each floor = the floor below + 3.2 m, from R111's 11.00 m at 2 floors).
+
+    Some approved heights break that rule (R131, R222, R251: 21.60 for 5 floors instead of 20.60;
+    R252: 30.10 instead of 30.20; R253: 36.50 instead of 36.60). They still apply to their own zone
+    at its own floor count, as approved, but are not used to derive heights for other floor counts."""
+    base = SUBZONES["R111"]
     out = {}
     for z in SUBZONES.values():
         if z.floors and z.max_height and z.family != "R1X":
-            out.setdefault(z.floors, z.max_height)
-    return out
+            expected = base.max_height + (z.floors - base.floors) * HEIGHT_PER_FLOOR
+            if abs(z.max_height - expected) < 0.01:
+                out.setdefault(z.floors, z.max_height)
+    return dict(sorted(out.items()))
 
 
-HEIGHT_BY_FLOORS = _heights_by_floors()   # {2: 11.0, 3: 14.2, 4: 17.4, 5: 21.6, 6: 23.8, 8: 30.1, 9: 33.4, 10: 36.5, 12: 43.0}
+HEIGHT_BY_FLOORS = _heights_by_floors()   # {2: 11.0, 3: 14.2, 4: 17.4, 6: 23.8, 9: 33.4, 12: 43.0}
 
 
 def height_for_floors(floors: int) -> tuple:
-    """A4 (decided): height of a TBL-17 zone with the same floor count; if none, the nearest listed
-    floor count (the lower one on a tie) ± 3.2 m per floor of difference. Returns (height, explanation)."""
+    """A4 (decided): height of a correctly calculated TBL-17 zone with the same floor count; if none,
+    the nearest such floor count (the lower one on a tie) ± 3.2 m per floor. Returns (height, explanation)."""
     if floors in HEIGHT_BY_FLOORS:
         return HEIGHT_BY_FLOORS[floors], f"ارتفاع زیرپهنه {floors} طبقه در جدول 17"
     near = min(HEIGHT_BY_FLOORS, key=lambda f: (abs(f - floors), f))
     diff = floors - near
     h = round(HEIGHT_BY_FLOORS[near] + diff * HEIGHT_PER_FLOOR, 2)
     sign = "+" if diff > 0 else "−"
-    return h, (f"{floors} طبقه در جدول 17 نیامده؛ نزدیک‌ترین: {near} طبقه = {HEIGHT_BY_FLOORS[near]:g} متر "
+    return h, (f"{floors} طبقه در جدول 17 با ارتفاع درست نیامده؛ نزدیک‌ترین: {near} طبقه = {HEIGHT_BY_FLOORS[near]:g} متر "
                f"{sign} {abs(diff)} × {HEIGHT_PER_FLOOR:g} = {h:g} متر")
 
 
