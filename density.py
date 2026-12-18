@@ -663,6 +663,8 @@ def main():
     ap.add_argument("--garden-protection", action="store_true")
     ap.add_argument("--heritage", action="store_true")
     ap.add_argument("--worn", type=int, metavar="N", help="بافت فرسوده با N قطعه تجمیعی")
+    ap.add_argument("--merged", type=int, metavar="N",
+                    help="پلاک حاصل تجمیع N قطعه خارج از بافت فرسوده (بدون تشویق)")
     ap.add_argument("--units", type=int)
     ap.add_argument("--use-3-1-7", action="store_true", help="استفاده از 3-1-7 بدون پرسش")
     ap.add_argument("--reduce-coverage", action="store_true",
@@ -677,7 +679,7 @@ def main():
         argv += input("extra options (optional, e.g. --widening 40): ").split()
     a = ap.parse_args(argv)
     p = Parcel(a.zone, a.area, a.width, a.widening, not a.no_basement, not a.no_parking,
-               a.garden_protection, a.heritage, bool(a.worn), a.worn or 1, a.units,
+               a.garden_protection, a.heritage, bool(a.worn), a.worn or a.merged or 1, a.units,
                use_3_1_7=a.use_3_1_7, reduce_coverage_for_units=a.reduce_coverage)
     r = compute(p)
     print(report(r))

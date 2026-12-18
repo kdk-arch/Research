@@ -170,6 +170,12 @@ def test_merged_lot_gets_no_large_lot_incentive():
     assert r.applied_rule == "TBL-17 R121" and r.far_pct == 200
 
 
+def test_merged_outside_worn_fabric_gets_no_incentive():
+    # Merged lot outside worn fabric: no 2-11-12 (merged) and no 2-11-13 (not worn fabric)
+    r = compute(Parcel("R121", 900, 10, merged_parcels=3))
+    assert r.applied_rule == "TBL-17 R121" and r.far_pct == 180
+
+
 def test_basement_coverage_plus_10_points():
     r = compute(Parcel("R121", 300, 8))           # 60% + 10 = 70% of 300
     assert r.basement_coverage_area == 210
