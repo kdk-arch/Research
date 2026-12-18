@@ -111,6 +111,7 @@ def chunk(z):
                            f"ارتفاع {height(z, fl):.2f} متر، فضای باز هر واحد {g(open_space(z, fl))} مترمربع")
 
     out += example(z)
+    out += widening_note(code)
 
     # Second chunk: incentives, 3-1-7 and height notes; dropped if the zone has none
     split = len(out)
@@ -162,6 +163,18 @@ def hook(code, what):
     """Retrieval hook: the wording users type ("پهنه R131"), so the question embeds close to this chunk."""
     return (f"این بخش برای هر پرسش «ضابطه ساختمانی پلاکی در پهنه {code}» (زیرپهنه {code}) لازم است: "
             f"{what} پلاک‌های {code} از اینجا گرفته می‌شود، نه از مثال‌های زیرپهنه‌های دیگر.")
+
+
+def widening_note(code):
+    """Step 2 and step 5 travel with every zone: the model skipped them when only the zone chunk was retrieved."""
+    return ["", f"اگر پلاک {code} مورد مسیر (تعریض) دارد، پیش از اعلام ضابطه حتماً حساب شود (بند 2-9-24): "
+                "سهم تعریض = مورد مسیر ÷ مساحت سند.",
+            "- 10٪ یا کمتر: تراکم و سطح اشغال هر دو بر اساس مساحت سند؛ طبقه اضافه ندارد.",
+            "- بیش از 10٪: ردیف جدول و تراکم بر اساس مساحت سند؛ «سطح اشغال (بر اساس مساحت باقیمانده)» = درصد × "
+            "(سند − مورد مسیر). اگر طبقات × سطح اشغال کمتر از زیربنای تراکم شد، یک طبقه اضافه؛ زیربنای طبقه آخر = "
+            "زیربنای تراکم − (طبقات − 1) × سطح اشغال، جداگانه و با درصد اعلام می‌شود. اگر با طبقه اضافه هم نرسید: "
+            "«ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد و برای جبران خسارت به واحد املاک مراجعه "
+            "گردد.» زیرزمین و فضای باز هم بر اساس باقیمانده."]
 
 
 def example(z):
