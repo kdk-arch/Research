@@ -78,3 +78,5 @@ python3 rag/build_zones.py
 1. مطمئن شوید `zones.md` در `data/md_files` هست و بعد از آخرین تغییر دوباره ingest شده است.
 2. اگر باز نیامد، `TOP_K` را بیشتر کنید، ولی `MAX_CONTEXT_CHARS` را بالاتر از 24000 نبرید.
 
+
+گزارش آزمایش‌ها و اصلاحات: [TUNING_LOG.md](TUNING_LOG.md)
