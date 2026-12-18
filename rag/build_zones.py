@@ -193,19 +193,36 @@ def widening_note(code):
 
 
 def example(z):
-    """One worked lot from the engine: the Table 18 row just below the Table 17 threshold."""
+    """One worked lot from the engine: the Table 18 row just below the Table 17 threshold, with widening over 10%,
+    so the model sees every widening step done with this zone's own numbers."""
     if z.code not in d.TABLE_18 or z.min_lot is None:
         return []
     row = next(r for r in d.TABLE_18[z.code] if r[1] == z.min_lot)
-    lo, hi, _, st, _, _ = row
+    lo, hi, _, st, fl, _ = row
     area = int(round((lo + hi) / 2 / 10) * 10)
     street = max(st, z.min_street)
-    r = d.compute(d.Parcel(zone=z.code, deed_area=area, street_width=street))
-    return ["", f"مثال {z.code}: سند {area} مترمربع، گذر {g(street)} متر. حدنصاب جدول 17: گذر {g(street)} ≥ "
-                f"{g(z.min_street)} برقرار، ولی مساحت {area} < {g(z.min_lot)} ← جدول 18، ردیف «{g(lo)} تا کمتر از "
-                f"{g(hi)}»: تراکم {g(r.far_pct)}٪ = {g(r.far_area)} مترمربع، سطح اشغال {g(r.coverage_pct)}٪ = "
-                f"{g(r.coverage_area)} مترمربع، {r.floors} طبقه، ارتفاع {r.max_height:.2f} متر، زیرزمین "
-                f"{g(r.basement_coverage_pct)}٪ = {g(r.basement_coverage_area)} مترمربع، {r.max_units} واحد."]
+    wid = int(round(area * 0.15 / 5) * 5)
+    rem = area - wid
+    r = d.compute(d.Parcel(zone=z.code, deed_area=area, street_width=street, widening_area=wid))
+    extra = r.floors > fl
+    txt = (f"مثال {z.code} با تعریض: سند {area}، مورد مسیر {wid}، گذر {g(street)}. سهم {wid}÷{area} = "
+           f"{100 * wid / area:.1f}٪ > 10٪؛ باقیمانده {rem}. مساحت {area} < {g(z.min_lot)} ← جدول 18 ردیف «{g(lo)} تا "
+           f"{g(hi)}». تراکم {g(r.far_pct)}٪ × {area} (سند) = {g(r.far_area)}. سطح اشغال (بر اساس مساحت باقیمانده) "
+           f"{g(r.coverage_pct)}٪ × {rem} = {g(r.coverage_area)}. مقایسه: {fl} × {g(r.coverage_area)} = "
+           f"{g(round(fl * r.coverage_area, 2))} ")
+    if extra:
+        txt += (f"< {g(r.far_area)} ← طبقه اضافه: {r.floors} طبقه، ارتفاع {r.max_height:.2f} متر. طبقه آخر "
+                f"{g(r.far_area)} − {r.floors - 1}×{g(r.coverage_area)} = {g(r.top_floor_area)} مترمربع "
+                f"({r.top_floor_pct:.1f}٪). ")
+    else:
+        txt += f"≥ {g(r.far_area)} ← طبقه اضافه لازم نیست: {r.floors} طبقه، ارتفاع {r.max_height:.2f} متر. "
+    txt += (f"زیرزمین {g(r.basement_coverage_pct)}٪ × {rem} = {g(r.basement_coverage_area)}. فضای باز {rem} − "
+            f"{g(r.coverage_area)} = {g(r.open_area)} ← {r.max_units} واحد.")
+    if r.max_units < r.floors:
+        txt += f" واحد کمتر از طبقات ← گام 9."
+    if z.family == "R1":
+        txt += " پرسش 3-1-7."
+    return ["", txt]
 
 
 def main():
