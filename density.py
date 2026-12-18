@@ -359,8 +359,14 @@ def compute(p: Parcel) -> Result:
 
     op = SUBZONES[zone_used].open_per_unit
     if op is None or base_floors != SUBZONES[zone_used].floors:
-        op = OPEN_BY_FLOORS.get(base_floors, op)
-        r.flag("حداقل فضای باز برای این ردیف/طبقات در جدول نیامده؛ مقدار پهنه R1 هم‌طبقه به کار رفت (A6).")
+        # A6 (approved): where the plan is silent, the smaller per-unit value wins
+        candidates = {v for v in (op, OPEN_BY_FLOORS.get(base_floors)) if v is not None}
+        if candidates:
+            new_op = min(candidates)
+            r.log("TBL-17 / A6", f"حداقل فضای باز هر واحد برای {base_floors} طبقه در ضوابط نیامده؛ "
+                                 f"از میان {' و '.join(f'{v:g}' for v in sorted(candidates))} مترمربع، "
+                                 f"سرانه کمتر ({new_op:g}) ملاک است.")
+            op = new_op
     r.open_per_unit = op
 
     def units_for(cov_area):

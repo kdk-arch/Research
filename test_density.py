@@ -175,6 +175,12 @@ def test_basement_coverage_plus_10_points():
     assert r.basement_coverage_area == 210
 
 
+def test_open_space_silent_case_takes_smaller_value():
+    # A6: 3-floor TBL-18 row of R132 -> min(R132's 20, 3-floor zone's 25) = 20; 100 / 20 = 5 units
+    r = compute(Parcel("R132", 200, 16))
+    assert r.open_per_unit == 20 and r.max_units == 5
+
+
 def test_units_by_open_space():
     r = compute(Parcel("R131", 400, 12))          # open = 400-220 = 180 / 20 = 9 units
     assert r.max_units == 9
