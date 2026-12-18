@@ -127,6 +127,17 @@ def test_incentive_top_class_extra_floor():
     assert r.floors == 7 and r.far_pct == 330
 
 
+def test_height_for_unlisted_floor_count():
+    # A4: 7 floors is not in TBL-17 -> nearest listed is 6 floors (23.80) + 1 x 3.2 = 27.00
+    r = compute(Parcel("R132", 1500, 20))
+    assert r.floors == 7 and r.max_height == 27.0
+
+
+def test_height_from_any_zone_with_same_floors():
+    # A4: 8 floors (R241 on a 20 m street, via A3) -> R252 has 8 floors at 30.10
+    assert compute(Parcel("R241", 900, 20)).max_height == 30.1
+
+
 def test_garden_protection_blocks_incentive():
     r = compute(Parcel("R121", 900, 10, in_garden_protection=True))
     assert r.far_pct == 180

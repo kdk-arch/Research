@@ -89,9 +89,7 @@ TABLE_18: dict[str, list[tuple]] = {
              (250, 300, 200, 10, 4, 50), (300, INF, 240, 12, 5, 50)],
 }
 
-# Height of the plain-R1 zone with the same floor count (used when a TBL-18 row
-# lowers the floors; the plan gives no height for those rows -> assumption A4).
-HEIGHT_BY_FLOORS = {2: 11.00, 3: 14.20, 4: 17.40, 5: 21.60, 6: 23.80}
+HEIGHT_PER_FLOOR = 3.2   # A4 (decided): per-floor step for floor counts TBL-17 does not list
 OPEN_BY_FLOORS = {2: 30, 3: 25, 4: 20, 5: 20, 6: 20}
 
 # TBL-16: street width -> max residential floors. Used only for inference A3
@@ -114,6 +112,31 @@ R1_LADDER = ["R111", "R121", "R122", "R131", "R132"]   # 2-11-12 class order
 MIN_UNIT_AREA = 50                                      # 3-1-6
 NO_BASEMENT_HEIGHT_CUT = 1.5                            # TBL-17 footnote
 PARAPET = (0.8, 1.0)                                    # 3-1-33 تبصره 1
+
+
+def _heights_by_floors() -> dict:
+    """Floor count -> height as TBL-17 gives it (R1, R2, R2 complexes; the indexed R1-121 is special)."""
+    out = {}
+    for z in SUBZONES.values():
+        if z.floors and z.max_height and z.family != "R1X":
+            out.setdefault(z.floors, z.max_height)
+    return out
+
+
+HEIGHT_BY_FLOORS = _heights_by_floors()   # {2: 11.0, 3: 14.2, 4: 17.4, 5: 21.6, 6: 23.8, 8: 30.1, 9: 33.4, 10: 36.5, 12: 43.0}
+
+
+def height_for_floors(floors: int) -> tuple:
+    """A4 (decided): height of a TBL-17 zone with the same floor count; if none, the nearest listed
+    floor count (the lower one on a tie) ± 3.2 m per floor of difference. Returns (height, explanation)."""
+    if floors in HEIGHT_BY_FLOORS:
+        return HEIGHT_BY_FLOORS[floors], f"ارتفاع زیرپهنه {floors} طبقه در جدول 17"
+    near = min(HEIGHT_BY_FLOORS, key=lambda f: (abs(f - floors), f))
+    diff = floors - near
+    h = round(HEIGHT_BY_FLOORS[near] + diff * HEIGHT_PER_FLOOR, 2)
+    sign = "+" if diff > 0 else "−"
+    return h, (f"{floors} طبقه در جدول 17 نیامده؛ نزدیک‌ترین: {near} طبقه = {HEIGHT_BY_FLOORS[near]:g} متر "
+               f"{sign} {abs(diff)} × {HEIGHT_PER_FLOOR:g} = {h:g} متر")
 
 
 def pct(x: float) -> str:
@@ -313,11 +336,8 @@ def compute(p: Parcel) -> Result:
     # Step 7 — height
     h = SUBZONES[zone_used].max_height
     if floors != SUBZONES[zone_used].floors:
-        h = HEIGHT_BY_FLOORS.get(floors)
-        if h is None:
-            r.flag(f"حداکثر ارتفاع برای {floors} طبقه در طرح تعریف نشده؛ تصمیم کمیسیون لازم است.")
-        else:
-            r.flag("ارتفاع برای این تعداد طبقات در ردیف اعمال‌شده نیامده؛ ارتفاع پهنه R1 هم‌طبقه به کار رفت (A4).")
+        h, how = height_for_floors(floors)
+        r.log("TBL-17 / A4", f"ارتفاع برای {floors} طبقه: {how}.")
     if h is not None and not p.has_basement:
         h -= NO_BASEMENT_HEIGHT_CUT
         r.log("TBL-17 *", "بدون زیرزمین: 1.5 متر از حداکثر ارتفاع کسر شد.")
