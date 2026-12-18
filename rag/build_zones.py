@@ -57,7 +57,8 @@ def open_space(z, floors):
 
 def chunk(z):
     code = z.code
-    out = [f"## زیرپهنه {code}: {NAMES[code]}", "", f"زیرپهنه {code} در گروه {GROUP[z.family]} است."]
+    out = [f"## زیرپهنه {code}: {NAMES[code]} — ضابطه پایه و جدول 18", "", hook(code, "تراکم، سطح اشغال، تعداد "
+           "طبقات، ارتفاع، زیرزمین و فضای باز"), "", f"زیرپهنه {code} در گروه {GROUP[z.family]} است."]
     if z.status_quo:
         out += ["", f"ضابطه {code}: «{z.notes[0]}». برای {code} عدد تراکم، تعداد طبقات و سطح اشغال تعیین "
                      "نمی‌شود و محاسبه انجام نمی‌شود."]
@@ -109,6 +110,14 @@ def chunk(z):
                            f"متر: {fl} طبقه، تراکم {g(far)}٪، سطح اشغال {g(z.coverage)}٪، "
                            f"ارتفاع {height(z, fl):.2f} متر، فضای باز هر واحد {g(open_space(z, fl))} مترمربع")
 
+    out += example(z)
+
+    # Second chunk: incentives, 3-1-7 and height notes; dropped if the zone has none
+    split = len(out)
+    out += ["", "---", "", f"## زیرپهنه {code}: {NAMES[code]} — تشویق‌ها، بند 3-1-7 و ارتفاع", "",
+            hook(code, "تشویق قطعه بزرگ، بند 3-1-7 (طبقه اضافه با کاهش سطح اشغال) و ارتفاع")]
+    head = len(out)
+
     # Large-lot incentive (2-11-12), R1 only
     if code in d.R1_LADDER:
         i = d.R1_LADDER.index(code)
@@ -146,7 +155,29 @@ def chunk(z):
         out += ["", f"ارتفاع {z.max_height:.2f} متر {code} مصوب است و برای خود {code} با {z.floors} طبقه عیناً اعلام "
                      f"می‌شود، ولی با قاعده «هر طبقه 3.2 متر» نمی‌خواند ({right:.2f}). برای پهنه‌های دیگر با "
                      f"{z.floors} طبقه، {right:.2f} متر به کار می‌رود."]
-    return out
+    return out if len(out) > head else out[:split]
+
+
+def hook(code, what):
+    """Retrieval hook: the wording users type ("پهنه R131"), so the question embeds close to this chunk."""
+    return (f"این بخش برای هر پرسش «ضابطه ساختمانی پلاکی در پهنه {code}» (زیرپهنه {code}) لازم است: "
+            f"{what} پلاک‌های {code} از اینجا گرفته می‌شود، نه از مثال‌های زیرپهنه‌های دیگر.")
+
+
+def example(z):
+    """One worked lot from the engine: the Table 18 row just below the Table 17 threshold."""
+    if z.code not in d.TABLE_18 or z.min_lot is None:
+        return []
+    row = next(r for r in d.TABLE_18[z.code] if r[1] == z.min_lot)
+    lo, hi, _, st, _, _ = row
+    area = int(round((lo + hi) / 2 / 10) * 10)
+    street = max(st, z.min_street)
+    r = d.compute(d.Parcel(zone=z.code, deed_area=area, street_width=street))
+    return ["", f"مثال {z.code}: سند {area} مترمربع، گذر {g(street)} متر. حدنصاب جدول 17: گذر {g(street)} ≥ "
+                f"{g(z.min_street)} برقرار، ولی مساحت {area} < {g(z.min_lot)} ← جدول 18، ردیف «{g(lo)} تا کمتر از "
+                f"{g(hi)}»: تراکم {g(r.far_pct)}٪ = {g(r.far_area)} مترمربع، سطح اشغال {g(r.coverage_pct)}٪ = "
+                f"{g(r.coverage_area)} مترمربع، {r.floors} طبقه، ارتفاع {r.max_height:.2f} متر، زیرزمین "
+                f"{g(r.basement_coverage_pct)}٪ = {g(r.basement_coverage_area)} مترمربع، {r.max_units} واحد."]
 
 
 def main():
