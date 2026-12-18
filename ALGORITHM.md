@@ -3,7 +3,7 @@
 # الگوریتم محاسبه ضوابط ساخت‌وساز پلاک مسکونی — طرح تفصیلی شیراز
 
 **مبنا:** [density_residential.md](density_residential.md) (گردآوری بندهای تراکم مسکونی از ضوابط کمیسیون ماده پنج، چاپ 14-9-94)
-**پیاده‌سازی مرجع:** [density.py](density.py) · **مثال‌های حل‌شده:** [test_density.py](test_density.py)
+**پیاده‌سازی مرجع:** [density.py](density.py) · **مثال‌های حل‌شده:** [TESTS.md](TESTS.md) ([test_density.py](test_density.py))
 **ویرایش:** 1 (26 آذر 1405) · **سابقه ویرایش‌ها:** [REVISIONS.md](REVISIONS.md)
 
 ```
