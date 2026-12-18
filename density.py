@@ -622,10 +622,13 @@ def storage_limit(useful_area: float) -> float:
 
 def report(r: Result) -> str:
     f = lambda v, u="": "—" if v is None else (f"{v:,.1f}{u}" if isinstance(v, float) else f"{v}{u}")
+    # 2-9-24 ب: coverage was computed on the remainder after the setback, so say so
+    cov_label = ("سطح اشغال (بر اساس مساحت باقیمانده)"
+                 if r.area_coverage_base and r.area_coverage_base < r.area_density_base else "سطح اشغال")
     out = [f"زیرپهنه: {r.zone}   وضعیت: {r.status}   ضابطه اعمال‌شده: {r.applied_rule}",
            f"مبنای تراکم: {f(r.area_density_base)}   مبنای سطح اشغال: {f(r.area_coverage_base)}",
            f"تراکم: {f(r.far_pct, '٪')} = {f(r.far_area)} m²  (قابل تحقق: {f(r.far_area_realizable)} m²)",
-           f"سطح اشغال: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   "
+           f"{cov_label}: {f(r.coverage_pct, '٪')} = {f(r.coverage_area)} m²   "
            f"زیرزمین: {f(r.basement_coverage_pct, '٪')} = {f(r.basement_coverage_area)} m²",
            f"طبقات: {f(r.floors)}   با کاهش سطح اشغال: {f(r.floors_if_coverage_reduced)}   "
            f"ارتفاع: {f(r.max_height, ' m')} (+0.8 تا 1 متر جان‌پناه)",
