@@ -50,6 +50,15 @@ OLLAMA_THINK_NUM_PREDICT=8192
 
 `OLLAMA_THINK_NUM_CTX=32768` با Qwen3-8B در Q8 حدود 13 تا 14 گیگابایت حافظه گرافیک می‌خواهد؛ اگر کافی نیست، 24576 بگذارید.
 
+**برای RTX 5080 (16 گیگابایت):** مدل Q8 حدود 8.7، مدل embedding حدود 2.5 و حافظه‌ی متن (KV cache) در 32768 توکن حدود 4.5 گیگابایت است؛ جمعاً نزدیک 16 و لب مرز. با فشرده‌کردن حافظه‌ی متن، این بخش نصف می‌شود و حتی 40960 هم جا می‌شود. این دو متغیر مال **سرویس Ollama** است، نه `.env` برنامه:
+
+```
+OLLAMA_FLASH_ATTENTION=1
+OLLAMA_KV_CACHE_TYPE=q8_0
+```
+
+در لینوکس: `sudo systemctl edit ollama` و زیر `[Service]` بنویسید `Environment="OLLAMA_FLASH_ATTENTION=1"` و `Environment="OLLAMA_KV_CACHE_TYPE=q8_0"`، بعد `sudo systemctl restart ollama`. هنگام پاسخ‌دادن مدل، `ollama ps` باید در ستون PROCESSOR عبارت `100% GPU` را نشان دهد؛ اگر بخشی روی CPU رفته بود، `OLLAMA_THINK_NUM_CTX` را کم کنید.
+
 ## به‌روزرسانی
 
 `rag/zones.md` از موتور ساخته می‌شود؛ بعد از هر تغییر در `density.py` دوباره بسازید:
