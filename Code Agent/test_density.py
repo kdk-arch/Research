@@ -284,6 +284,15 @@ def test_context_text_stop():
     assert "ضابطه: محاسبه نمی‌شود." in t and MSG_STREET_BELOW_6 in t
 
 
+def test_q_demo_copy_is_current():
+    # q_demo runs its own copy (Q_demo/src/q_demo/density.py); after a change here, copy it again
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    copy = here / "Q_demo" / "src" / "q_demo" / "density.py"
+    if copy.exists():
+        assert copy.read_bytes() == (here / "density.py").read_bytes(), "cp density.py Q_demo/src/q_demo/"
+
+
 if __name__ == "__main__":
     import sys
     fails = 0

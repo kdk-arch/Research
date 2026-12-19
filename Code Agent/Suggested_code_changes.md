@@ -1,6 +1,6 @@
 # Suggested code changes: run the density engine inside q_demo
 
-Status: **implemented on 19 Dec 2026, see [Implementation](#implementation-19-dec-2026).** Open questions answered the same day, see [Decisions](#decisions-19-dec-2026). The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)).
+Status: **implemented on 19 Dec 2026, see [Implementation](#implementation-19-dec-2026).** The `DENSITY_ENGINE_PATH` setting below was later replaced by a copy of `density.py` inside q_demo. Open questions answered the same day, see [Decisions](#decisions-19-dec-2026). The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)).
 
 ## Why
 
@@ -400,14 +400,14 @@ Paths after the restructure: the engine is `Code Agent/density.py`, so `DENSITY_
 
 **Research (committed):**
 - `density.py`: `context_text()` (section 6), with two changes to the draft above: an inference code is named in words in the step's clause (A6 → «فضای باز در موارد مسکوت»), and the widening share is printed with `٪`. A stopped plot also lists its steps.
-- `test_density.py`: the A2 tests, 45 tests in total.
+- `test_density.py`: the A2 tests and a check that the q_demo copy matches, 46 tests in total.
 - `rag/build_eval.py`: writes `Q_demo/eval/density.md` (27 questions: those of 18 Dec, R121 965/12/105, and one lot per subzone), with reference answers from `context_text`.
 
 **`Code Agent/Q_demo/` (local only, not in git):**
-- `src/q_demo/config.py`: `DENSITY_ENGINE_PATH`.
+- `src/q_demo/density.py`: a copy of the engine, so it is always on. At first the engine was loaded from a path in the `DENSITY_ENGINE_PATH` setting (B1). On the user's request, that setting was removed and the file was copied into the package. After any change to `density.py` here, copy it again: `cp density.py Q_demo/src/q_demo/`. `test_q_demo_copy_is_current` in `test_density.py` fails until you do.
 - `src/q_demo/plot_rules.py`: as in B2, plus a zone pattern that also works when the code touches Persian letters, refusals of 3-1-7 looked for only near the clause number, a check that the engine has the functions it needs, and a warning logged once per bad path.
 - `src/q_demo/query.py`: the CALCULATION ENGINE kind, rule 8, `is_engine()`, the engine passage first with the rest of the budget for retrieval, `engine`/`plot` in the stats, `density engine` in the timing line, `engine:` in the sources. While thinking, rule 7 now goes between rules 6 and 8.
-- `src/tests/test_plot_rules.py`: 22 tests (parsing, prompt, budget, off, failures, rule order, and the real engine when found).
+- `src/tests/test_plot_rules.py`: 21 tests (parsing, prompt, budget, no engine, failures, rule order, and the real engine).
 - Docs: User Manual (setting and the section "Plot-rule questions and the density engine"), Technical Reference (settings, prompt, `plot_rules.py`, tests), Query Walkthrough (step 9a).
 - `data/pre-context.txt` and `eval/density.md`.
 
