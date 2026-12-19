@@ -1,6 +1,6 @@
 # Suggested code changes: run the density engine inside q_demo
 
-Status: **proposal, nothing applied yet. Open questions answered on 19 Dec 2026, see [Decisions](#decisions-19-dec-2026).** The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)).
+Status: **implemented on 19 Dec 2026, see [Implementation](#implementation-19-dec-2026).** Open questions answered the same day, see [Decisions](#decisions-19-dec-2026). The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)).
 
 ## Why
 
@@ -395,6 +395,25 @@ The open questions were answered:
 5. **Stopgap "step 0" in `rag/zones.md`:** kept as a suggestion for later, not applied. See [Future suggestions](#future-suggestions).
 
 Paths after the restructure: the engine is `Code Agent/density.py`, so `DENSITY_ENGINE_PATH=/home/<user>/repos/Research/Code Agent/density.py`.
+
+## Implementation (19 Dec 2026)
+
+**Research (committed):**
+- `density.py`: `context_text()` (section 6), with two changes to the draft above: an inference code is named in words in the step's clause (A6 → «فضای باز در موارد مسکوت»), and the widening share is printed with `٪`. A stopped plot also lists its steps.
+- `test_density.py`: the A2 tests, 45 tests in total.
+- `rag/build_eval.py`: writes `Q_demo/eval/density.md` (27 questions: those of 18 Dec, R121 965/12/105, and one lot per subzone), with reference answers from `context_text`.
+
+**`Code Agent/Q_demo/` (local only, not in git):**
+- `src/q_demo/config.py`: `DENSITY_ENGINE_PATH`.
+- `src/q_demo/plot_rules.py`: as in B2, plus a zone pattern that also works when the code touches Persian letters, refusals of 3-1-7 looked for only near the clause number, a check that the engine has the functions it needs, and a warning logged once per bad path.
+- `src/q_demo/query.py`: the CALCULATION ENGINE kind, rule 8, `is_engine()`, the engine passage first with the rest of the budget for retrieval, `engine`/`plot` in the stats, `density engine` in the timing line, `engine:` in the sources. While thinking, rule 7 now goes between rules 6 and 8.
+- `src/tests/test_plot_rules.py`: 22 tests (parsing, prompt, budget, off, failures, rule order, and the real engine when found).
+- Docs: User Manual (setting and the section "Plot-rule questions and the density engine"), Technical Reference (settings, prompt, `plot_rules.py`, tests), Query Walkthrough (step 9a).
+- `data/pre-context.txt` and `eval/density.md`.
+
+**Not run here:** this machine has no pip or venv, so q_demo's dependencies could not be installed. The new tests, `test_pre_context.py` and the thinking-rule test were run against stand-ins for pytest and langchain. Run `uv run pytest` in the real environment.
+
+**Known gap:** `compute()` fails for R255 (no floor limit). q_demo catches it and answers that question from retrieval alone.
 
 ## Future suggestions
 

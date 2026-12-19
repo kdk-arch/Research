@@ -12,7 +12,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
+import re
 import sys
 from dataclasses import dataclass, field
 from typing import Optional
@@ -278,10 +280,10 @@ def compute(p: Parcel) -> Result:
         share = p.widening_area / p.deed_area
         widening_case = "b" if share > 0.10 else "a"   # P2 (decided): exactly 10% is case "a"
         if widening_case == "a":
-            r.log("2-9-24 الف", f"سهم تعریض {share:.1%} (≤10٪): سطح اشغال و تراکم بر اساس سند اولیه.")
+            r.log("2-9-24 الف", f"سهم تعریض {share * 100:.1f}٪ (≤10٪): سطح اشغال و تراکم بر اساس سند اولیه.")
         else:
             a_cov = min(a_cov, p.deed_area - p.widening_area)
-            r.log("2-9-24 ب", f"سهم تعریض {share:.1%} (>10٪): سطح اشغال بر اساس باقیمانده "
+            r.log("2-9-24 ب", f"سهم تعریض {share * 100:.1f}٪ (>10٪): سطح اشغال بر اساس باقیمانده "
                               f"({a_cov:g})، تراکم بر اساس سند ({a_den:g})؛ تا یک طبقه اضافه مجاز.")
     r.area_density_base, r.area_coverage_base = a_den, a_cov
     s = a_den   # P1 (decided): TBL-17 thresholds and TBL-18 rows always use the deed area
@@ -663,7 +665,104 @@ def storage_limit(useful_area: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# 6. CLI
+# 6. Text for a language model (q_demo)
+# ---------------------------------------------------------------------------
+
+_INTERNAL_CODE = re.compile(r"\s*/?\s*\b(?:A\d+|P\d+|OI-\d+)\b")
+# Internal inference codes that stand for a clause of their own, named in words for the reader
+_CODE_NAMES = {"A3": "عرض گذر کم بدون جدول 18", "A4": "ارتفاع برای تعداد طبقات دیگر",
+               "A5": "ضوابط پهنه مقصد تشویق", "A6": "فضای باز در موارد مسکوت"}
+
+
+def _clause(rule: str) -> str:
+    """Trace rule id for readers: TBL-18 -> جدول 18, inference codes named in words, others dropped."""
+    names = [_CODE_NAMES[c] for c in re.findall(r"\bA\d+\b", rule) if c in _CODE_NAMES]
+    rule = _INTERNAL_CODE.sub("", rule).strip(" /")
+    rule = re.sub(r"\bTBL-(\d+)\b", r"جدول \1", rule)
+    rule = f"بند {rule}" if rule and rule[0].isdigit() else rule
+    return "، ".join(x for x in [rule, *names] if x)
+
+
+def _num(v) -> str:
+    return "—" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
+
+
+def _coverage_label(r: Result) -> str:
+    return ("سطح اشغال (بر اساس مساحت باقیمانده)"
+            if r.area_coverage_base and r.area_coverage_base < r.area_density_base else "سطح اشغال")
+
+
+def context_text(p: Parcel, r: Result, alternatives: bool = True) -> str:
+    """
+    The result as plain Persian text for a language model: the data read from the question,
+    the steps with clause numbers only, the rules, messages and applicant questions. With
+    `alternatives`, the result for each question's "yes" too, since the model cannot ask back.
+    """
+    out = ["نتیجه محاسبه موتور ضوابط (density.py) برای پلاک این سؤال. اعداد قطعی است.", "",
+           "داده‌های خوانده‌شده از سؤال:",
+           f"- زیرپهنه: {p.zone}",
+           f"- مساحت سند: {_num(p.deed_area)} مترمربع",
+           f"- عرض گذر پیشنهادی: {_num(p.street_width)} متر"]
+    if p.widening_area:
+        out.append(f"- مورد مسیر: {_num(p.widening_area)} مترمربع")
+    if p.in_worn_fabric:
+        out.append(f"- بافت فرسوده، تجمیع {p.merged_parcels} قطعه")
+    elif p.merged_parcels > 1:
+        out.append(f"- حاصل تجمیع {p.merged_parcels} قطعه (خارج از بافت فرسوده)")
+    if p.in_garden_protection:
+        out.append("- در محدوده استحفاظی باغات")
+    if not p.has_basement:
+        out.append("- بدون زیرزمین")
+    if p.use_3_1_7:
+        out.append("- با استفاده از بند 3-1-7")
+    if p.reduce_coverage_for_units:
+        out.append("- با کاهش سطح اشغال برای واحد بیشتر")
+
+    if r.status != "ok" or r.far_pct is None:
+        out += ["", "مراحل محاسبه:"]
+        out += [f"{i}. [{_clause(rule)}] {text}" for i, (rule, text) in enumerate(r.trace, 1)]
+        out += ["", "ضابطه: محاسبه نمی‌شود."]
+        if r.messages:
+            out += ["", "پیام:"] + [f"- {m}" for m in r.messages]
+        return "\n".join(out)
+
+    out += ["", "مراحل محاسبه:"]
+    out += [f"{i}. [{_clause(rule)}] {text}" for i, (rule, text) in enumerate(r.trace, 1)]
+    out += ["", "ضابطه:",
+            f"- تراکم: {_num(r.far_pct)}٪ = {_num(r.far_area)} مترمربع",
+            f"- {_coverage_label(r)}: {_num(r.coverage_pct)}٪ = {_num(r.coverage_area)} مترمربع",
+            f"- تعداد طبقات: {r.floors}"]
+    if r.top_floor_area is not None:
+        out.append(f"- زیربنای طبقه آخر: {r.top_floor_pct:.1f}٪ = {_num(r.top_floor_area)} مترمربع")
+    if r.max_height is not None:
+        out.append(f"- حداکثر ارتفاع: {r.max_height:.2f} متر، به‌اضافه 0.8 تا 1 متر جان‌پناه")
+    out += [f"- سطح اشغال زیرزمین: {_num(r.basement_coverage_pct)}٪ = {_num(r.basement_coverage_area)} مترمربع",
+            f"- فضای باز: {_num(r.open_area)} مترمربع (هر واحد {_num(r.open_per_unit)} مترمربع)",
+            f"- حداکثر تعداد واحد: {r.max_units}"]
+    if r.far_area_realizable is not None and r.far_area_realizable < r.far_area:
+        out.append(f"- زیربنای قابل تحقق: {_num(r.far_area_realizable)} مترمربع")
+    if r.messages:
+        out += ["", "پیام:"] + [f"- {m}" for m in r.messages]
+
+    asks = []  # (question, Parcel field that a "yes" turns on, heading of the alternative)
+    if r.floors_if_coverage_reduced and not p.use_3_1_7:
+        asks.append((QUESTION_3_1_7, "use_3_1_7", "اگر متقاضی از بند 3-1-7 استفاده کند"))
+    if r.units_offer and not p.reduce_coverage_for_units:
+        asks.append((QUESTION_REDUCE_COVERAGE, "reduce_coverage_for_units", "اگر متقاضی سطح اشغال را کم کند"))
+    if asks:
+        out += ["", "پرسش از متقاضی:"] + [f"- {q}" for q, _, _ in asks]
+    if alternatives:
+        for _, field_name, heading in asks:
+            a = compute(dataclasses.replace(p, **{field_name: True}))
+            height = f"، ارتفاع {a.max_height:.2f} متر" if a.max_height is not None else ""
+            out += ["", f"{heading}: تراکم {_num(a.far_pct)}٪ = {_num(a.far_area)}، {_coverage_label(a)} "
+                        f"{_num(a.coverage_pct)}٪ = {_num(a.coverage_area)}، {a.floors} طبقه{height}، "
+                        f"{a.max_units} واحد."]
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# 7. CLI
 # ---------------------------------------------------------------------------
 
 

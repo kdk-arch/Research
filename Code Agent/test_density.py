@@ -1,5 +1,7 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_EXPERT_CHECK, MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, PARKING_CONDITION, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
+import re
+
+from density import SUBZONES, QUESTION_REDUCE_COVERAGE, context_text, MSG_EXPERT_CHECK, MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, PARKING_CONDITION, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -240,6 +242,46 @@ def test_expert_check_when_a_question_follows():
     assert r.floors_if_coverage_reduced == 6 and r.messages[-1] == MSG_EXPERT_CHECK
     r = compute(Parcel("R221", 300, 10))          # no question, no fix
     assert MSG_EXPERT_CHECK not in r.messages
+
+
+def _text(*args, **kw):
+    p = Parcel(*args, **kw)
+    return context_text(p, compute(p))
+
+
+def test_context_text_has_no_internal_codes():
+    bad = re.compile(r"TBL-|\bA\d\b|\bP\d\b|OI-|m²|\d%")
+    for zone in SUBZONES:
+        if zone == "R255":          # no floor limit: the engine does not compute it (known gap)
+            continue
+        for area, width, widening in ((150, 10, 0), (300, 12, 40), (965, 12, 0), (60, 5, 0)):
+            t = _text(zone, area, width, widening_area=widening)
+            assert not bad.search(t), (zone, area, bad.search(t).group())
+
+
+def test_context_text_labels():
+    t = _text("R221", 230, 10, widening_area=30)
+    assert "سطح اشغال (بر اساس مساحت باقیمانده): 55٪ = 110 مترمربع" in t
+    assert "زیربنای طبقه آخر: 19.0٪ = 38 مترمربع" in t
+    assert "دو طبقه آخر بصورت دوبلکس" in t
+    assert QUESTION_REDUCE_COVERAGE in t and MSG_EXPERT_CHECK in t
+    assert "اگر متقاضی سطح اشغال را کم کند: تراکم 160٪ = 368" in t
+
+
+def test_context_text_alternative_3_1_7():
+    t = _text("R131", 300, 12, widening_area=40)
+    assert "اگر متقاضی از بند 3-1-7 استفاده کند:" in t
+    assert "6 طبقه، ارتفاع 23.80 متر" in t
+
+
+def test_context_text_no_3_1_7_when_it_does_not_lower_coverage():
+    t = _text("R131", 300, 10, widening_area=150)
+    assert "آیا مایل به استفاده از شرایط بند 3-1-7" not in t and "از بند 3-1-7 استفاده کند" not in t
+
+
+def test_context_text_stop():
+    t = _text("R121", 300, 5)
+    assert "ضابطه: محاسبه نمی‌شود." in t and MSG_STREET_BELOW_6 in t
 
 
 if __name__ == "__main__":
