@@ -1,6 +1,6 @@
 # Suggested code changes: run the density engine inside q_demo
 
-Status: **proposal, nothing applied yet.** The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)). Open questions that block the work are at the [end](#open-questions).
+Status: **proposal, nothing applied yet. Open questions answered on 19 Dec 2026, see [Decisions](#decisions-19-dec-2026).** The code below was prototyped against the real `density.py` and checked on every plot question asked during the RAG tests of 18 Dec 2026 (see [Prototype check](#prototype-check)).
 
 ## Why
 
@@ -140,7 +140,7 @@ It needs `import dataclasses` and `import re` at the top of `density.py` (today 
 DENSITY_ENGINE_PATH = os.getenv("DENSITY_ENGINE_PATH", "").strip()
 ```
 
-`.env`: `DENSITY_ENGINE_PATH=/home/<user>/repos/Research/density.py`
+`.env`: `DENSITY_ENGINE_PATH=/home/<user>/repos/Research/Code Agent/density.py`
 
 ### B2. New module `src/q_demo/plot_rules.py`
 
@@ -355,7 +355,7 @@ No change is required. The engine passage reaches them through `RagChain.invoke`
 | A number is read into the wrong field | Only a number within 25 characters after its keyword is taken, and widening is read first. The data read appear first in the passage and in «داده‌ها», so the expert sees them. |
 | The model still "corrects" the engine's numbers | Rule 8 and the CALCULATION ENGINE label. The evaluation compares the answer's numbers with Source 1. |
 | The engine path is wrong or the engine raises | A warning in the log, and the answer comes from retrieval as today. |
-| The PDF of the plan is indexed and contradicts the engine | The engine passage is first and rule 8 puts it above the others. Keeping the PDF out of the index is still better (open question 2). |
+| The PDF of the plan is indexed and contradicts the engine | The engine passage is first and rule 8 puts it above the others. No PDF is indexed today (decision 2). If one is added later, keep the plan PDF out of the index. |
 | A question names two zones or two lots | The first zone is used and the data read are shown. Questions about several lots are out of scope. |
 
 ## Prototype check
@@ -376,12 +376,18 @@ No change is required. The engine passage reaches them through `RagChain.invoke`
 
 For R221 230/10/30, `context_text` gives FAR 160٪ = 368, «سطح اشغال (بر اساس مساحت باقیمانده): 55٪ = 110», 4 floors, top floor 19.0٪ = 38, 17.40 m, basement 130, 3 units, the duplex and parking messages, and the alternative with reduced coverage (50٪ = 100, 4 units). This is the answer the local model failed to produce in four rounds. For R131 300/12/40, the 3-1-7 alternative is 6 floors and 23.80 m. With a 5 m street, the text is «ضابطه: محاسبه نمی‌شود.» plus the street message.
 
-## Open questions
+## Decisions (19 Dec 2026)
 
-1. **Where should the q_demo changes be made?** The copy in `Research/Q_demo/` is not under git (it is now in `.gitignore`). Options: (a) write and test the changes there and hand over a patch file for the q_demo repository, or (b) give the path of the q_demo repository on this machine.
-2. **Is `Tarh_Tafsili.pdf` (or another PDF) still in `data/pdf_files`?** If it is, its passages are PRIMARY DOCUMENT too, take up to 4500 characters each, and contradict decided rules (Table 16 as a floor cap, shared lots). The recommendation is to move it out and run `ingest --reset`.
-3. **May `SYSTEM_PROMPT` and `THINKING_RULE` be changed in q_demo?** Rule 8 is required. Softening "Think briefly" for plot questions is optional. Both are fixed in code and also affect the other documents q_demo answers about.
-4. **The three pending engine fixes** from the R131 300 run with 150 m² widening affect what `context_text` will report, so they should be decided first:
-   - the wording of the top-floor step
-   - "از میان 20 مترمربع" when the candidates are equal
-   - offering 3-1-7 only when it actually lowers the coverage. Today it is offered even when it does not, and a "yes" then raises the FAR.
+The four open questions were answered:
+
+1. **Where the q_demo changes go:** only in the local copy `Code Agent/Q_demo/`. They stay local and are not pushed (the folder is in `Code Agent/.gitignore`). No patch file is needed.
+2. **PDF in `data/pdf_files`:** none now. `ingest --reset` has been run, and only the Markdown files are indexed. A PDF may be added later, so rule 8 and the CALCULATION ENGINE label stay as the safeguard (see Risks).
+3. **System prompt:** add the CALCULATION ENGINE passage kind and rule 8 only. `THINKING_RULE` stays unchanged.
+4. **Engine fixes (R131, deed 300, widening 150):** all three are approved:
+   - top-floor wording: when the remainder is more than one floor, say the top floor is a full floor
+   - drop «از میان 20 مترمربع» when the candidates are equal
+   - ask 3-1-7 only when it actually lowers the coverage
+
+   The user also asked that in all three cases the answer include: «جهت اطمینان از صحت این پاسخ به مراجعه کارشناس توصیه می‌شود.» Exactly where this message applies still needs to be confirmed.
+
+Paths after the restructure: the engine is `Code Agent/density.py`, so `DENSITY_ENGINE_PATH=/home/<user>/repos/Research/Code Agent/density.py`.
