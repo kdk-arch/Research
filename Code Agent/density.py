@@ -117,6 +117,9 @@ def duplex_message(floors: int, units: int) -> str:
     else:
         part = "طبقات بصورت واحدهای چندطبقه (دوبلکس یا تریپلکس)"
     return f"{MSG_UNITS_BELOW_FLOORS} {part} طراحی گردد."
+# Shown when the answer ends with a question to the applicant, and whenever one of the
+# R131/300/150 fixes (full top floor, single A6 value, 3-1-7 withheld) shapes the result.
+MSG_EXPERT_CHECK = "جهت اطمینان از صحت این پاسخ به مراجعه کارشناس توصیه می‌شود."
 MSG_WIDENING_SHORTFALL = ("ضابطه پلاک بر اساس مساحت پس از عقب‌نشینی محاسبه می‌گردد "
                           "و برای جبران خسارت به واحد املاک مراجعه گردد.")
 
@@ -340,7 +343,15 @@ def compute(p: Parcel) -> Result:
     floors += extra_widening_floor
 
     table_cov = cov   # coverage % before any 3-1-7 reduction (basement still uses this)
-    if z.family == "R1":
+    needs_expert = False   # set by the three R131/300/150 fixes; see MSG_EXPERT_CHECK
+    # 3-1-7 trades coverage for one more floor under the same FAR. If FAR ÷ (floors + 1) is not
+    # below the coverage, nothing is traded and "yes" would only add floor area, so it is not offered.
+    lowers_coverage = far_area / (floors + 1) < coverage_area - 1e-6
+    if z.family == "R1" and not lowers_coverage:
+        needs_expert = True
+        r.log("3-1-7", f"بند 3-1-7 اعمال نمی‌شود: {far_area:g} ÷ {floors + 1} = {far_area / (floors + 1):.1f} "
+                       f"از سطح اشغال {cov_text(coverage_area, a_cov)} کمتر نیست، پس سطح اشغال کاهش نمی‌یابد.")
+    elif z.family == "R1":
         if p.use_3_1_7:
             floors += 1
             new_cov_area = min(coverage_area, round(far_area / floors, 2))
@@ -375,9 +386,13 @@ def compute(p: Parcel) -> Result:
         candidates = {v for v in (op, OPEN_BY_FLOORS.get(base_floors)) if v is not None}
         if candidates:
             new_op = min(candidates)
-            r.log("TBL-17 / A6", f"حداقل فضای باز هر واحد برای {base_floors} طبقه در ضوابط نیامده؛ "
-                                 f"از میان {' و '.join(f'{v:g}' for v in sorted(candidates))} مترمربع، "
-                                 f"سرانه کمتر ({new_op:g}) ملاک است.")
+            if len(candidates) > 1:
+                pick = (f"از میان {' و '.join(f'{v:g}' for v in sorted(candidates))} مترمربع، "
+                        f"سرانه کمتر ({new_op:g}) ملاک است.")
+            else:
+                needs_expert = True
+                pick = f"{new_op:g} مترمربع ملاک است."
+            r.log("TBL-17 / A6", f"حداقل فضای باز هر واحد برای {base_floors} طبقه در ضوابط نیامده؛ {pick}")
             op = new_op
     r.open_per_unit = op
 
@@ -419,10 +434,16 @@ def compute(p: Parcel) -> Result:
     if extra_widening_floor:
         # 2-9-24 ب: the extra floor only carries what is left of the FAR, so it is smaller than the floors below
         below = floors - 1
-        r.top_floor_area = round(max(0.0, min(coverage_area, far_area - below * coverage_area)), 2)
+        left = round(far_area - below * coverage_area, 2)
+        r.top_floor_area = round(max(0.0, min(coverage_area, left)), 2)
         r.top_floor_pct = round(r.top_floor_area / a_cov * 100, 2)
-        r.log("2-9-24 ب", f"زیربنای طبقه آخر = {far_area:g} − {below}×{coverage_area:g} = {cov_text(r.top_floor_area, a_cov)}؛ "
-                          f"طبقات پایین‌تر هر کدام {cov_text(coverage_area, a_cov)}.")
+        if left >= coverage_area - 1e-6:
+            needs_expert = True
+            r.log("2-9-24 ب", f"باقیمانده تراکم پس از {below} طبقه = {far_area:g} − {below}×{coverage_area:g} = {left:g} مترمربع، "
+                              f"که از یک طبقه کمتر نیست؛ پس طبقه آخر هم کامل است: {cov_text(r.top_floor_area, a_cov)}.")
+        else:
+            r.log("2-9-24 ب", f"زیربنای طبقه آخر = {far_area:g} − {below}×{coverage_area:g} = {cov_text(r.top_floor_area, a_cov)}؛ "
+                              f"طبقات پایین‌تر هر کدام {cov_text(coverage_area, a_cov)}.")
     b_pct = table_cov + 10   # P6 (decided): coverage + 10 percentage points, e.g. 60 -> 70
     r.basement_coverage_area = b_pct / 100 * a_cov
     r.basement_coverage_pct = b_pct
@@ -450,6 +471,9 @@ def compute(p: Parcel) -> Result:
     if z.family == "R1":
         r.log("3-1-33", "اگر پارکینگ در زیرزمین تأمین شود، مازاد پیلوت تا سطح اشغال همکف می‌تواند مسکونی شود.")
     r.log("3-1-8", "تعداد طبقات از اولین طبقه مسکونی روی زیرزمین یا پیلوت شمرده می‌شود.")
+    # A question to the applicant follows (3-1-7 or lower coverage), or a fix above shaped the result
+    if needs_expert or r.floors_if_coverage_reduced or r.units_offer:
+        r.messages.append(MSG_EXPERT_CHECK)
     return r
 
 

@@ -1,5 +1,5 @@
 """Worked examples; run: python3 -m pytest -q  (or python3 test_density.py)"""
-from density import MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, PARKING_CONDITION, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
+from density import MSG_EXPERT_CHECK, MSG_AREA_BELOW_70, MSG_UNITS_BELOW_FLOORS, PARKING_CONDITION, MSG_WIDENING_SHORTFALL, MSG_STREET_BELOW_6, Parcel, compute, counted_area, garden_residential, storage_limit
 
 
 def test_full_lot_table17():
@@ -214,6 +214,32 @@ def test_counted_area():
     total, _ = counted_area(spaces, 300, 165)
     assert total == 113
     assert storage_limit(150) == 12
+
+
+def test_r131_300_widening_150_fixes():
+    # The three fixes of 19 Dec 2026, on the run that found them
+    r = compute(Parcel("R131", 300, 10, widening_area=150))
+    texts = [t for _, t in r.trace]
+    # 1. remainder 660 - 4 x 82.5 = 330 is more than a floor: the top floor is a full 82.5
+    assert r.top_floor_area == 82.5
+    assert any("= 330 مترمربع" in t and "طبقه آخر هم کامل" in t for t in texts)
+    # 2. one A6 candidate: no "از میان"
+    assert not any("از میان" in t for t in texts) and any("20 مترمربع ملاک است" in t for t in texts)
+    # 3. 660 / 6 = 110 > 82.5: 3-1-7 would not lower coverage, so it is not offered
+    assert r.floors_if_coverage_reduced is None and r.floors == 5
+    assert r.messages[-1] == MSG_EXPERT_CHECK
+
+
+def test_3_1_7_not_applied_when_it_does_not_lower_coverage():
+    r = compute(Parcel("R131", 300, 10, widening_area=150, use_3_1_7=True))
+    assert r.floors == 5 and r.coverage_area == 82.5 and r.far_area_realizable == 412.5
+
+
+def test_expert_check_when_a_question_follows():
+    r = compute(Parcel("R131", 400, 12))          # 3-1-7 is offered
+    assert r.floors_if_coverage_reduced == 6 and r.messages[-1] == MSG_EXPERT_CHECK
+    r = compute(Parcel("R221", 300, 10))          # no question, no fix
+    assert MSG_EXPERT_CHECK not in r.messages
 
 
 if __name__ == "__main__":

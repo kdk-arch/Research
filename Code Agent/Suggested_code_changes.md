@@ -378,7 +378,7 @@ For R221 230/10/30, `context_text` gives FAR 160٪ = 368, «سطح اشغال (�
 
 ## Decisions (19 Dec 2026)
 
-The four open questions were answered:
+The open questions were answered:
 
 1. **Where the q_demo changes go:** only in the local copy `Code Agent/Q_demo/`. They stay local and are not pushed (the folder is in `Code Agent/.gitignore`). No patch file is needed.
 2. **PDF in `data/pdf_files`:** none now. `ingest --reset` has been run, and only the Markdown files are indexed. A PDF may be added later, so rule 8 and the CALCULATION ENGINE label stay as the safeguard (see Risks).
@@ -388,6 +388,14 @@ The four open questions were answered:
    - drop «از میان 20 مترمربع» when the candidates are equal
    - ask 3-1-7 only when it actually lowers the coverage
 
-   The user also asked that in all three cases the answer include: «جهت اطمینان از صحت این پاسخ به مراجعه کارشناس توصیه می‌شود.» Exactly where this message applies still needs to be confirmed.
+   The user also asked for the message «جهت اطمینان از صحت این پاسخ به مراجعه کارشناس توصیه می‌شود.» It is shown (a) on every answer that ends with a question to the applicant (3-1-7 or lower coverage), and (b) always when one of the three fixes applies.
+
+   **Applied on 19 Dec 2026** in `density.py` as `MSG_EXPERT_CHECK`, the last item of `Result.messages`, with three new tests (40 in total). Because it is a message, `context_text` passes it to the model under «پیام» with no extra code. `ALGORITHM.md`, `rag/procedure.md` and `REVISIONS.md` (item 12) were updated.
+
+5. **Stopgap "step 0" in `rag/zones.md`:** kept as a suggestion for later, not applied. See [Future suggestions](#future-suggestions).
 
 Paths after the restructure: the engine is `Code Agent/density.py`, so `DENSITY_ENGINE_PATH=/home/<user>/repos/Research/Code Agent/density.py`.
+
+## Future suggestions
+
+- **Step 0 in `rag/zones.md` for R111 to R132** (RAG only, until the engine is connected). On R121, deed 965, street 12, widening 105, the model skipped the large-lot incentive (2-11-12): the clause sits in the second part of each zone chunk, and the steps in the first part never point to it. Proposed text: «0. پیش از هر چیز: اگر مساحت سند ≥ 3 برابر حداقل تفکیک، پلاک تجمیعی نیست و در محدوده باغات نیست، و گذر ≥ 10 است ← ضابطه زیرپهنه بالاتر (بخش «تشویق‌ها»)؛ همه گام‌های بعد با اعداد آن.» Step 9 (duplex) would also get an explicit example: «فقط اگر تعداد واحد کمتر از تعداد طبقات است، مثلاً 3 واحد و 4 طبقه.» `zones.md` is generated, so the change belongs in `rag/build_zones.py`.
